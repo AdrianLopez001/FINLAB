@@ -55,7 +55,7 @@ public class AccountController {
         } catch (OperationException e) {
             redirect.addFlashAttribute("message", e.getMessage());
         }
-        return "redirect:/";
+        return "redirect:/#atm"; // back to the ATM screen, already open
     }
 
     @PostMapping("/withdraw")
@@ -70,6 +70,6 @@ public class AccountController {
         } catch (OperationException e) {
             redirect.addFlashAttribute("message", e.getMessage());
         }
-        return "redirect:/";
+        return "redirect:/#atm"; // back to the ATM screen, already open
     }
 }

@@ -2,14 +2,20 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>FinLab · Statement</title>
+    <link rel="stylesheet" href="/css/atm.css">
 </head>
-<body>
-<h1>FinLab</h1>
-<h2>Balance: <span th:text="${balance}">R$ 0,00</span></h2>
+<body class="page">
+<!-- The full statement, shown as a receipt printed by the ATM -->
+<div class="receipt">
+    <h1>FinLab ATM</h1>
+    <p class="sub">Account statement</p>
+    <p class="total">Balance: <strong id="balance" th:text="${balance}">R$ 0,00</strong></p>
 
-<h3>Statement</h3>
-<div th:replace="~{fragments :: transactions(${transactions})}"></div>
-<p><a href="/">Back to your account</a></p>
+    <div th:replace="~{fragments :: transactions(${transactions})}"></div>
+
+    <a class="back" href="/#atm">Back to the ATM</a>
+</div>
 </body>
 </html>

@@ -215,6 +215,24 @@ class AccountFlowTest {
         assertThat(statementRows()).isEqualTo(before + 1);
     }
 
+    @Test
+    void afterAnOperationTheAtmScreenStaysOpen() throws Exception {
+        HttpResponse<String> response = send(browserRequest(url("/deposit"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("amount=1.00&requestId=" + newRequestId()))
+                .build());
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(
+                location -> assertThat(location).endsWith("/#atm"));
+    }
+
+    @Test
+    void atmStylesAndScriptAreServed() throws Exception {
+        assertThat(send(browserRequest(url("/css/atm.css")).GET().build()).statusCode()).isEqualTo(200);
+        assertThat(send(browserRequest(url("/js/atm.js")).GET().build()).statusCode()).isEqualTo(200);
+    }
+
     // ---------- helpers ----------
 
     private int statementRows() throws Exception {
@@ -265,7 +283,7 @@ class AccountFlowTest {
     }
 
     private static BigDecimal balance(String html) {
-        String text = stripTags(find(html, "<h2[^>]*>(.*?)</h2>"));
+        String text = stripTags(find(html, "id=\"balance\"[^>]*>(.*?)</"));
         String digits = text.replace("Balance:", "").replace("R$", "")
                 .replace(NBSP, "").replace(" ", "")
                 .replace(".", "").replace(",", ".");
@@ -273,7 +291,7 @@ class AccountFlowTest {
     }
 
     private static String message(String html) {
-        return stripTags(find(html, "<p[^>]*>(.*?)</p>")).trim();
+        return stripTags(find(html, "id=\"message\"[^>]*>(.*?)</p>")).trim();
     }
 
     private static String token(String html) {

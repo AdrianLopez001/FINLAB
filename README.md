@@ -5,7 +5,7 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
-![Version](https://img.shields.io/badge/version-v0.6-blue)
+![Version](https://img.shields.io/badge/version-v0.7-blue)
 
 ---
 
@@ -23,9 +23,9 @@ Every version follows the same cycle:
 
 Each change brings new questions, and those become the next improvements. The git history is part of the project: every version is tagged, so you can check out any of them and see exactly where the code was at that point.
 
-## What it does (v0.6)
+## What it does (v0.7)
 
-A bank account in the browser:
+A bank account in the browser, shown as an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
 
 - Shows the current **balance**
 - **Deposit** an amount
@@ -90,14 +90,17 @@ finlab/
     │   │       ├── OperationException.java   # a refused operation, with the reason
     │   │       └── DuplicateOperationException.java  # the same form arrived twice
     │   └── resources/
-    │       ├── application.properties        # port and database settings
+    │       ├── application.properties        # port, database and session settings
     │       ├── db/migration/
     │       │   └── V1__create_account_and_transactions.sql  # tables, created by Flyway
+    │       ├── static/
+    │       │   ├── css/atm.css               # the ATM scene (wall, machine, screen, receipt)
+    │       │   └── js/atm.js                 # zoom into the screen, Exit, block double clicks
     │       └── templates/
-    │           ├── home.html                 # account page + recent transactions
-    │           ├── statement.html            # full statement
+    │           ├── home.html                 # the ATM: welcome screen + account screen
+    │           ├── statement.html            # full statement, printed as a receipt
     │           ├── fragments.html            # transactions table, shared by both pages
-    │           └── error.html                # FinLab error page (404, 405, ...)
+    │           └── error.html                # error page on the ATM screen (404, 405, ...)
     └── test/java/dev/adrianlopes/finlab/
         ├── AccountFlowTest.java              # uses the app like a browser, against a real PostgreSQL
         └── account/MoneyTest.java            # unit tests for parsing and formatting
@@ -121,12 +124,18 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `V1__create_account_and_transactions.sql` | Flyway migration: the schema is versioned SQL; Hibernate only validates it (`ddl-auto=validate`) |
 | `Money` | Turns typed text into a valid `BigDecimal` and formats it as `R$ 1.234,56` |
 | `home.html` / `statement.html` / `error.html` | The pages, rendered by Thymeleaf |
+| `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
 The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshing the page doesn't submit the operation again.
 
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v0.7](https://github.com/AdrianLopez001/FINLAB/tree/v0.7) — ATM interface
+
+- **Problem:** the app was a plain, unstyled HTML page, far from what a bank customer would use.
+- **Solution:** the home page became a first-person scene with an ATM. Tapping *Access* zooms into the ATM screen, where the balance, the deposit/withdraw form and the latest transactions live; *Exit* zooms back out. The statement is printed as a receipt, and errors show on the ATM screen. CSS and JavaScript live in their own files under `static/`. While testing, the redirect URL showed the session id (`/;jsessionid=...#atm`); the session is now kept only in a cookie (`server.servlet.session.tracking-modes=cookie`).
 
 ### [v0.6](https://github.com/AdrianLopez001/FINLAB/tree/v0.6) — PostgreSQL and transaction history
 

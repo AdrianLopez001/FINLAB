@@ -5,7 +5,7 @@
 <!-- Transactions table, reused by home.html and statement.html -->
 <div th:fragment="transactions(list)">
     <p th:if="${#lists.isEmpty(list)}">No transactions yet.</p>
-    <table th:unless="${#lists.isEmpty(list)}" border="1" cellpadding="6">
+    <table th:unless="${#lists.isEmpty(list)}">
         <tr>
             <th>Date and time</th>
             <th>Type</th>

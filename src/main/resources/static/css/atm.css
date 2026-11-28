@@ -1,0 +1,204 @@
+/* FinLab ATM: a first-person scene with an ATM on the wall.
+   Only the ATM screen is interactive; the rest is decoration. */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: #e6edf6;
+    overflow: hidden;
+    /* wall and floor */
+    background:
+        linear-gradient(180deg, transparent 78%, #1b1f27 78%, #11141a 100%),
+        radial-gradient(ellipse at 50% 30%, #3a4150 0%, #252a34 55%, #1a1d24 100%);
+}
+
+/* ---------- the scene ---------- */
+
+.scene {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.atm {
+    position: relative;
+    width: 380px;
+    padding: 22px 26px 30px;
+    border-radius: 22px 22px 10px 10px;
+    background: linear-gradient(180deg, #c9ced6 0%, #9aa1ad 45%, #7d8491 100%);
+    box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, .6),
+        inset 0 -6px 12px rgba(0, 0, 0, .25),
+        0 40px 60px rgba(0, 0, 0, .55);
+    transform-origin: 0 0;
+    transition: transform .8s cubic-bezier(.2, .8, .2, 1);
+}
+
+.sign {
+    text-align: center;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: #0b1220;
+    margin-bottom: 14px;
+}
+
+.sign span { color: #15803d; }
+
+/* the screen: the only interactive part */
+.screen {
+    position: relative;
+    width: 328px;
+    height: 250px;
+    padding: 12px 14px;
+    border: 8px solid #2b303a;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #0f2a3d 0%, #0b1d2c 100%);
+    box-shadow: inset 0 0 18px rgba(0, 0, 0, .7);
+    overflow: hidden;
+    font-size: 11px;
+}
+
+/* decorative hardware below the screen */
+.hardware {
+    display: grid;
+    grid-template-columns: 1fr 96px;
+    gap: 14px;
+    margin-top: 18px;
+}
+
+.keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.keypad span {
+    height: 24px;
+    border-radius: 4px;
+    background: linear-gradient(180deg, #e9ecf1, #b9bfc9);
+    box-shadow: 0 2px 0 #6b7280;
+    font-size: 11px;
+    color: #374151;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.slots { display: flex; flex-direction: column; gap: 10px; }
+
+.slot {
+    height: 26px;
+    border-radius: 4px;
+    background: #1f2937;
+    box-shadow: inset 0 3px 6px rgba(0, 0, 0, .8);
+    font-size: 8px;
+    color: #9ca3af;
+    text-align: center;
+    line-height: 26px;
+    letter-spacing: 1px;
+}
+
+.slot.cash { height: 34px; line-height: 34px; }
+
+/* ---------- screen views ---------- */
+
+.view { display: none; height: 100%; }
+.scene:not(.open) .view.welcome { display: flex; }
+.scene.open .view.account { display: flex; }
+
+.welcome {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    text-align: center;
+}
+
+.welcome .logo { font-size: 26px; font-weight: 800; }
+.welcome .logo span { color: #4ade80; }
+.welcome .hint { color: #9fb3c8; }
+
+.account { flex-direction: column; gap: 5px; }
+
+.top { display: flex; justify-content: space-between; align-items: center; }
+.top .brand { font-weight: 800; letter-spacing: 1px; }
+.top .brand span { color: #4ade80; }
+
+.balance-line { font-size: 10px; font-weight: 400; color: #9fb3c8; }
+.balance-line strong { display: block; font-size: 18px; font-weight: 800; color: #e6edf6; }
+
+#message { min-height: 13px; color: #fbbf24; }
+
+.operation { display: flex; gap: 5px; }
+
+.operation input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid #2f4a62;
+    border-radius: 4px;
+    background: #071420;
+    color: #e6edf6;
+    font: inherit;
+}
+
+button, .btn {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 4px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+}
+
+.btn-deposit { background: #15803d; color: #fff; }
+.btn-withdraw { background: #1d4ed8; color: #fff; }
+.btn-ghost { background: transparent; color: #9fb3c8; border: 1px solid #2f4a62; }
+.btn-access { padding: 8px 26px; font-size: 13px; background: #4ade80; color: #0b1220; }
+button:disabled { opacity: .5; cursor: wait; }
+
+.recent { flex: 1; overflow: hidden; }
+.recent h3 { font-size: 10px; color: #9fb3c8; text-transform: uppercase; letter-spacing: 1px; margin: 2px 0 3px; }
+
+/* transactions table (shared fragment) */
+.recent table, .receipt table { width: 100%; border-collapse: collapse; }
+.recent th, .recent td { padding: 2px 3px; text-align: left; font-size: 9px; border-bottom: 1px solid #16324a; }
+.recent th { color: #6b8aa6; font-weight: 600; }
+.recent p { color: #6b8aa6; }
+
+
+/* ---------- statement: a printed receipt ---------- */
+
+body.page { overflow: auto; }
+
+.receipt {
+    width: 520px;
+    max-width: calc(100% - 32px);
+    margin: 40px auto;
+    padding: 28px 26px;
+    background: #fbfaf6;
+    color: #1f2937;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13px;
+    box-shadow: 0 30px 50px rgba(0, 0, 0, .5);
+}
+
+.receipt h1 { text-align: center; font-size: 18px; }
+.receipt .sub { text-align: center; color: #6b7280; margin-bottom: 14px; }
+.receipt .total { border-top: 1px dashed #9ca3af; border-bottom: 1px dashed #9ca3af; padding: 8px 0; margin-bottom: 12px; }
+.receipt th, .receipt td { padding: 4px 2px; text-align: left; border-bottom: 1px dotted #d1d5db; font-size: 12px; }
+.receipt .back { display: block; text-align: center; margin-top: 16px; color: #15803d; }
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 440px) {
+    .atm { width: 340px; padding: 18px 16px 24px; }
+    .screen { width: 308px; }
+}

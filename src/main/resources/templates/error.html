@@ -2,11 +2,22 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <title>FinLab</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FinLab ATM</title>
+    <link rel="stylesheet" href="/css/atm.css">
 </head>
 <body>
-<h1>FinLab</h1>
-<h2 th:text="${status == 404} ? 'Page not found.' : 'Something went wrong.'">Something went wrong.</h2>
-<p><a href="/">Back to your account</a></p>
+<main class="scene">
+    <div class="atm">
+        <div class="sign">FIN<span>LAB</span> ATM</div>
+        <div class="screen">
+            <section class="view welcome">
+                <div class="logo">Fin<span>Lab</span></div>
+                <h2 th:text="${status == 404} ? 'Page not found.' : 'Something went wrong.'">Something went wrong.</h2>
+                <a class="btn btn-access" href="/">Back to your account</a>
+            </section>
+        </div>
+    </div>
+</main>
 </body>
 </html>
