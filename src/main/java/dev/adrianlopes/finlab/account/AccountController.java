@@ -1,5 +1,7 @@
 package dev.adrianlopes.finlab.account;
 
+import dev.adrianlopes.finlab.security.FinlabUser;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,7 +14,8 @@ import java.util.UUID;
 
 /**
  * HTTP layer: receives requests, calls the service and chooses what to show.
- * No business rules here.
+ * No business rules here. The customer always comes from the session
+ * (@AuthenticationPrincipal), never from a form field.
  */
 @Controller
 public class AccountController {
@@ -24,17 +27,23 @@ public class AccountController {
     }
 
     @GetMapping("/")
-    public String home(Model model) {
-        model.addAttribute("balance", Money.format(service.getBalance()));
-        model.addAttribute("requestId", UUID.randomUUID().toString());
-        model.addAttribute("transactions", service.recentTransactions().stream().map(TransactionView::from).toList());
+    public String home(@AuthenticationPrincipal FinlabUser user, Model model) {
+        if (user != null) {
+            model.addAttribute("firstName", user.getFirstName());
+            model.addAttribute("balance", Money.format(service.getBalance(user.getCustomerId())));
+            model.addAttribute("requestId", UUID.randomUUID().toString());
+            model.addAttribute("transactions", service.recentTransactions(user.getCustomerId())
+                    .stream().map(TransactionView::from).toList());
+        }
         return "home";
     }
 
     @GetMapping("/statement")
-    public String statement(Model model) {
-        model.addAttribute("balance", Money.format(service.getBalance()));
-        model.addAttribute("transactions", service.allTransactions().stream().map(TransactionView::from).toList());
+    public String statement(@AuthenticationPrincipal FinlabUser user, Model model) {
+        model.addAttribute("firstName", user.getFirstName());
+        model.addAttribute("balance", Money.format(service.getBalance(user.getCustomerId())));
+        model.addAttribute("transactions", service.allTransactions(user.getCustomerId())
+                .stream().map(TransactionView::from).toList());
         return "statement";
     }
 
@@ -44,11 +53,12 @@ public class AccountController {
     }
 
     @PostMapping("/deposit")
-    public String deposit(@RequestParam(required = false) String requestId,
+    public String deposit(@AuthenticationPrincipal FinlabUser user,
+                          @RequestParam(required = false) String requestId,
                           @RequestParam(required = false) String amount,
                           RedirectAttributes redirect) {
         try {
-            BigDecimal deposited = service.deposit(requestId, amount);
+            BigDecimal deposited = service.deposit(user.getCustomerId(), requestId, amount);
             redirect.addFlashAttribute("message", "Deposited " + Money.format(deposited));
         } catch (DuplicateOperationException e) {
             // Same form sent twice: the first copy was applied and its message is on screen.
@@ -59,11 +69,12 @@ public class AccountController {
     }
 
     @PostMapping("/withdraw")
-    public String withdraw(@RequestParam(required = false) String requestId,
+    public String withdraw(@AuthenticationPrincipal FinlabUser user,
+                           @RequestParam(required = false) String requestId,
                            @RequestParam(required = false) String amount,
                            RedirectAttributes redirect) {
         try {
-            BigDecimal withdrawn = service.withdraw(requestId, amount);
+            BigDecimal withdrawn = service.withdraw(user.getCustomerId(), requestId, amount);
             redirect.addFlashAttribute("message", "Withdrew " + Money.format(withdrawn));
         } catch (DuplicateOperationException e) {
             // Same form sent twice: the first copy was applied and its message is on screen.

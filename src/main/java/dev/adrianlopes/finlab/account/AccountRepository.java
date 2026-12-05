@@ -9,15 +9,17 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 /**
- * Database access for the account. Spring Data writes the implementation.
+ * Database access for accounts. Spring Data writes the implementation.
  */
 public interface AccountRepository extends JpaRepository<Account, Long> {
 
+    Optional<Account> findByCustomerId(Long customerId);
+
     /**
-     * Reads the account and locks its row until the transaction ends
+     * Reads the customer's account and locks its row until the transaction ends
      * (SELECT ... FOR UPDATE). Any other request that wants the same row waits.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select a from Account a where a.id = :id")
-    Optional<Account> findByIdForUpdate(@Param("id") Long id);
+    @Query("select a from Account a where a.customerId = :customerId")
+    Optional<Account> findByCustomerIdForUpdate(@Param("customerId") Long customerId);
 }

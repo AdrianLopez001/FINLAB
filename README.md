@@ -5,7 +5,7 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
-![Version](https://img.shields.io/badge/version-v0.7-blue)
+![Version](https://img.shields.io/badge/version-v0.8-blue)
 
 ---
 
@@ -23,14 +23,16 @@ Every version follows the same cycle:
 
 Each change brings new questions, and those become the next improvements. The git history is part of the project: every version is tagged, so you can check out any of them and see exactly where the code was at that point.
 
-## What it does (v0.7)
+## What it does (v0.8)
 
-A bank account in the browser, shown as an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
+A digital bank where each customer **signs up with their CPF**, signs in and gets **their own account**, used through an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
 
 - Shows the current **balance**
 - **Deposit** an amount
 - **Withdraw** an amount
 - Keeps a **statement**: every operation with date and time, type, amount and the balance after it
+- **Sign-up** with name, CPF (check digits validated), email and password; **sign-in** with CPF or email
+- Each customer only ever sees and moves **their own** account
 
 Everything is stored in **PostgreSQL**, so the balance and the history survive restarts.
 
@@ -77,6 +79,15 @@ finlab/
     ├── main/
     │   ├── java/dev/adrianlopes/finlab/
     │   │   ├── FinlabApplication.java        # starts the app (nothing else)
+    │   │   ├── customer/
+    │   │   │   ├── Customer.java             # entity: a person who signed up (password as BCrypt hash)
+    │   │   │   ├── CustomerService.java      # sign-up rules: valid CPF, unique CPF/email, password size
+    │   │   │   ├── Cpf.java                  # CPF normalization and check-digit validation
+    │   │   │   └── SignUpController.java     # /signup and /login pages
+    │   │   ├── security/
+    │   │   │   ├── SecurityConfig.java       # public vs protected pages, form login, logout, CSRF on
+    │   │   │   ├── CustomerUserDetailsService.java  # finds the customer by CPF or email
+    │   │   │   └── FinlabUser.java           # the signed-in customer kept in the session
     │   │   └── account/
     │   │       ├── AccountController.java    # HTTP: routes, messages, which page to show
     │   │       ├── AccountService.java       # business rules, one database transaction per operation
@@ -92,12 +103,16 @@ finlab/
     │   └── resources/
     │       ├── application.properties        # port, database and session settings
     │       ├── db/migration/
-    │       │   └── V1__create_account_and_transactions.sql  # tables, created by Flyway
+    │       │   ├── V1__create_account_and_transactions.sql  # tables, created by Flyway
+    │       │   └── V2__customers_and_accounts.sql            # customers; accounts and rows get an owner
     │       ├── static/
     │       │   ├── css/atm.css               # the ATM scene (wall, machine, screen, receipt)
     │       │   └── js/atm.js                 # zoom into the screen, Exit, block double clicks
     │       └── templates/
+    │           ├── layout.html               # the ATM machine around every screen (head + frame)
     │           ├── home.html                 # the ATM: welcome screen + account screen
+    │           ├── login.html                # sign-in on the ATM screen
+    │           ├── signup.html               # sign-up on the ATM screen
     │           ├── statement.html            # full statement, printed as a receipt
     │           ├── fragments.html            # transactions table, shared by both pages
     │           └── error.html                # error page on the ATM screen (404, 405, ...)
@@ -124,6 +139,8 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `V1__create_account_and_transactions.sql` | Flyway migration: the schema is versioned SQL; Hibernate only validates it (`ddl-auto=validate`) |
 | `Money` | Turns typed text into a valid `BigDecimal` and formats it as `R$ 1.234,56` |
 | `home.html` / `statement.html` / `error.html` | The pages, rendered by Thymeleaf |
+| `SecurityConfig` | `/`, `/login`, `/signup` and static files are public; everything else needs a signed-in customer. CSRF tokens protect every form |
+| `@AuthenticationPrincipal FinlabUser` | Controllers take the customer id from the session, never from a form field |
 | `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
 The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshing the page doesn't submit the operation again.
@@ -131,6 +148,11 @@ The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshi
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v0.8](https://github.com/AdrianLopez001/FINLAB/tree/v0.8) — Customers, sign-up and sign-in
+
+- **Problem:** the whole app was one shared account. Anyone who opened the page saw and moved the same money, and there was no notion of who the customer was.
+- **Solution:** customers sign up with name, CPF (check digits validated), email and a password stored only as a BCrypt hash, and each gets their own account. Spring Security handles sign-in (CPF or email), sign-out and CSRF protection on every form; controllers read the customer from the session (`@AuthenticationPrincipal`), never from the request. Flyway migration V2 adds the `customer` table and links accounts and statement rows to an owner, keeping the old data. Tests now sign up a fresh customer each, so balances never mix: 64 tests passing.
 
 ### [v0.7](https://github.com/AdrianLopez001/FINLAB/tree/v0.7) — ATM interface
 

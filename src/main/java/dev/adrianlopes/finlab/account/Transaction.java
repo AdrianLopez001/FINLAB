@@ -24,6 +24,9 @@ public class Transaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "account_id", nullable = false)
+    private Long accountId;
+
     @Column(name = "request_id", nullable = false, unique = true)
     private String requestId;
 
@@ -44,7 +47,8 @@ public class Transaction {
         // required by JPA
     }
 
-    public Transaction(String requestId, TransactionType type, BigDecimal amount, BigDecimal balanceAfter) {
+    public Transaction(Long accountId, String requestId, TransactionType type, BigDecimal amount, BigDecimal balanceAfter) {
+        this.accountId = accountId;
         this.requestId = requestId;
         this.type = type;
         this.amount = amount;
@@ -52,6 +56,7 @@ public class Transaction {
         this.createdAt = OffsetDateTime.now();
     }
 
+    public Long getAccountId() { return accountId; }
     public String getRequestId() { return requestId; }
     public TransactionType getType() { return type; }
     public BigDecimal getAmount() { return amount; }

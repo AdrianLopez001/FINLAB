@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<!-- Shared pieces: every ATM page uses the same head and the same machine around its screen. -->
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title}">FinLab ATM</title>
+    <link rel="stylesheet" href="/css/atm.css">
+</head>
+<body>
+
+<main th:fragment="atm(screen, open)" class="scene" th:attr="data-open=${open}">
+    <div class="atm">
+        <div class="sign">FIN<span>LAB</span> ATM</div>
+
+        <div class="screen">
+            <div th:replace="${screen}"></div>
+        </div>
+
+        <!-- decoration only -->
+        <div class="hardware" aria-hidden="true">
+            <div class="keypad">
+                <span>1</span><span>2</span><span>3</span>
+                <span>4</span><span>5</span><span>6</span>
+                <span>7</span><span>8</span><span>9</span>
+                <span>*</span><span>0</span><span>#</span>
+            </div>
+            <div class="slots">
+                <div class="slot">CARD</div>
+                <div class="slot">RECEIPT</div>
+                <div class="slot cash">CASH</div>
+            </div>
+        </div>
+    </div>
+</main>
+
+</body>
+</html>

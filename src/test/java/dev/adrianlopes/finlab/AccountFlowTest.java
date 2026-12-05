@@ -1,8 +1,11 @@
 package dev.adrianlopes.finlab;
 
+import dev.adrianlopes.finlab.customer.CustomerRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -19,18 +22,23 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Black-box tests: they use the app like a browser does (HTTP + cookies),
+ * Black-box tests: they use the app like a browser does (HTTP + cookies + CSRF token),
  * so they keep working no matter how the code is organized inside.
  * A real PostgreSQL runs in a throwaway Docker container (Testcontainers).
+ * Every test signs up its own customer, so balances never leak between tests.
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -41,143 +49,135 @@ class AccountFlowTest {
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
 
     /** Non-breaking space: Java puts it between "R$" and the number in pt-BR. */
-    private static final String NBSP = "\u00a0";
+    private static final String NBSP = " ";
+    private static final String PASSWORD = "s3cret-pass";
 
     @LocalServerPort
     private int port;
 
-    // Keeps cookies like a browser and does NOT follow redirects automatically.
-    private final HttpClient browser = HttpClient.newBuilder()
-            .cookieHandler(new CookieManager())
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+    @Autowired
+    private CustomerRepository customers;
+
+    /** The signed-in customer most tests act as. */
+    private Browser me;
+
+    @BeforeEach
+    void signUpAndSignIn() throws Exception {
+        me = newCustomer();
+    }
+
+    // ---------- money ----------
+
+    @Test
+    void newAccountStartsWithZero() throws Exception {
+        assertThat(balance(me.home())).isEqualByComparingTo("0");
+    }
 
     @Test
     void depositAddsToBalance() throws Exception {
-        BigDecimal before = balance(home());
+        String page = me.submit("/deposit", newRequestId(), "150.50");
 
-        String page = submit("/deposit", newRequestId(), "150.50");
-
-        assertThat(balance(page)).isEqualByComparingTo(before.add(new BigDecimal("150.50")));
+        assertThat(balance(page)).isEqualByComparingTo("150.50");
         assertThat(message(page)).contains("Deposited");
     }
 
     @Test
     void withdrawalSubtractsFromBalance() throws Exception {
-        submit("/deposit", newRequestId(), "100.00");
-        BigDecimal before = balance(home());
+        me.submit("/deposit", newRequestId(), "100.00");
 
-        String page = submit("/withdraw", newRequestId(), "30.25");
+        String page = me.submit("/withdraw", newRequestId(), "30.25");
 
-        assertThat(balance(page)).isEqualByComparingTo(before.subtract(new BigDecimal("30.25")));
+        assertThat(balance(page)).isEqualByComparingTo("69.75");
         assertThat(message(page)).contains("Withdrew");
     }
 
     @Test
     void withdrawalAboveBalanceIsRejected() throws Exception {
-        BigDecimal before = balance(home());
+        me.submit("/deposit", newRequestId(), "10.00");
 
-        String page = submit("/withdraw", newRequestId(), before.add(BigDecimal.ONE).toPlainString());
+        String page = me.submit("/withdraw", newRequestId(), "10.01");
 
-        assertThat(balance(page)).isEqualByComparingTo(before);
+        assertThat(balance(page)).isEqualByComparingTo("10.00");
         assertThat(message(page)).isEqualTo("Insufficient balance.");
     }
 
     @Test
     void moneyIsExact() throws Exception {
-        BigDecimal before = balance(home());
+        me.submit("/deposit", newRequestId(), "0.30");
+        me.submit("/withdraw", newRequestId(), "0.10");
+        me.submit("/withdraw", newRequestId(), "0.10");
+        String page = me.submit("/withdraw", newRequestId(), "0.10");
 
-        submit("/deposit", newRequestId(), "0.30");
-        submit("/withdraw", newRequestId(), "0.10");
-        submit("/withdraw", newRequestId(), "0.10");
-        String page = submit("/withdraw", newRequestId(), "0.10");
-
-        assertThat(balance(page)).isEqualByComparingTo(before);
+        assertThat(balance(page)).isEqualByComparingTo("0");
         assertThat(message(page)).contains("Withdrew");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"NaN", "Infinity", "abc", "", "0", "-5", "10.005", "1e308", "1000000.01"})
     void invalidAmountsAreRejected(String amount) throws Exception {
-        BigDecimal before = balance(home());
+        String page = me.submit("/deposit", newRequestId(), amount);
 
-        String page = submit("/deposit", newRequestId(), amount);
-
-        assertThat(balance(page)).isEqualByComparingTo(before);
+        assertThat(balance(page)).isEqualByComparingTo("0");
         assertThat(message(page)).isNotEmpty().doesNotContain("Deposited");
     }
 
+    // ---------- idempotency and concurrency ----------
+
     @Test
     void sameFormSentTwiceIsAppliedOnce() throws Exception {
-        BigDecimal before = balance(home());
-        String requestId = token(home());
+        String requestId = token(me.home());
 
-        submit("/deposit", requestId, "5.00");
-        String page = submit("/deposit", requestId, "5.00");
+        me.submit("/deposit", requestId, "5.00");
+        String page = me.submit("/deposit", requestId, "5.00");
 
-        assertThat(balance(page)).isEqualByComparingTo(before.add(new BigDecimal("5.00")));
+        assertThat(balance(page)).isEqualByComparingTo("5.00");
         assertThat(message(page)).as("the copy is ignored silently").isEmpty();
     }
 
     @Test
     void doubleClickAtTheSameInstantIsAppliedOnce() throws Exception {
-        BigDecimal before = balance(home());
-        String requestId = token(home());
+        String requestId = token(me.home());
 
-        runAtTheSameTime(2, () -> post("/deposit", requestId, "10.00"));
+        runAtTheSameTime(2, () -> me.post("/deposit", form("requestId", requestId, "amount", "10.00")));
 
-        String page = home();
-        assertThat(balance(page)).isEqualByComparingTo(before.add(new BigDecimal("10.00")));
+        String page = me.home();
+        assertThat(balance(page)).isEqualByComparingTo("10.00");
         assertThat(message(page)).isEqualTo("Deposited R$" + NBSP + "10,00");
-        assertThat(message(home())).as("no leftover message on the next page").isEmpty();
+        assertThat(message(me.home())).as("no leftover message on the next page").isEmpty();
     }
 
     @Test
     void requestWithoutRequestIdIsRejected() throws Exception {
-        BigDecimal before = balance(home());
+        me.post("/deposit", form("amount", "1.00"));
+        String page = me.home();
 
-        String page = submit("/deposit", null, "1.00");
-
-        assertThat(balance(page)).isEqualByComparingTo(before);
+        assertThat(balance(page)).isEqualByComparingTo("0");
         assertThat(message(page)).isEqualTo("Invalid request. Please try again.");
     }
 
     @Test
     void simultaneousDepositsAreNeverLost() throws Exception {
-        BigDecimal before = balance(home());
+        runAtTheSameTime(100, () -> me.post("/deposit", form("requestId", newRequestId(), "amount", "1.00")));
 
-        runAtTheSameTime(100, () -> post("/deposit", newRequestId(), "1.00"));
-
-        assertThat(balance(home())).isEqualByComparingTo(before.add(new BigDecimal("100.00")));
+        assertThat(balance(me.home())).isEqualByComparingTo("100.00");
     }
 
     @Test
-    void openingDepositInTheAddressBarRedirectsHome() throws Exception {
-        HttpResponse<String> response = send(browserRequest(url("/deposit")).GET().build());
+    void simultaneousWithdrawalsNeverOverdraw() throws Exception {
+        me.submit("/deposit", newRequestId(), "100.00");
+        int before = me.statementRows();
 
-        assertThat(response.statusCode()).isEqualTo(302);
+        runAtTheSameTime(10, () -> me.post("/withdraw", form("requestId", newRequestId(), "amount", "80.00")));
+
+        assertThat(balance(me.home())).isEqualByComparingTo("20.00");
+        assertThat(me.statementRows()).isEqualTo(before + 1);
     }
 
-    @Test
-    void unknownPageShowsFinLabNotFoundPage() throws Exception {
-        HttpResponse<String> response = send(browserRequest(url("/unknown")).GET().build());
-
-        assertThat(response.statusCode()).isEqualTo(404);
-        assertThat(response.body()).contains("FinLab").contains("Page not found.").doesNotContain("Whitelabel");
-    }
-
-    @Test
-    void wrongMethodShowsFinLabErrorPage() throws Exception {
-        HttpResponse<String> response = send(browserRequest(url("/"))
-                .PUT(HttpRequest.BodyPublishers.noBody()).build());
-
-        assertThat(response.statusCode()).isEqualTo(405);
-        assertThat(response.body()).contains("FinLab").doesNotContain("Whitelabel");
-    }
+    // ---------- statement ----------
 
     @Test
     void everyOperationIsRecordedWithDateTimeAndBalance() throws Exception {
-        String page = submit("/deposit", newRequestId(), "12.34");
+        String page = me.submit("/deposit", newRequestId(), "12.34");
 
         assertThat(page).contains("Recent transactions");
         String firstRow = find(page, "<tr>\\s*<td>(.*?)</tr>");
@@ -189,89 +189,251 @@ class AccountFlowTest {
 
     @Test
     void onlyAppliedOperationsAreRecorded() throws Exception {
-        int before = statementRows();
         String requestId = newRequestId();
 
-        submit("/deposit", requestId, "1.00");
-        submit("/deposit", requestId, "1.00");          // same form again
-        submit("/deposit", newRequestId(), "abc");      // invalid amount
-        submit("/withdraw", newRequestId(), "99999999"); // above the limit
+        me.submit("/deposit", requestId, "1.00");
+        me.submit("/deposit", requestId, "1.00");          // same form again
+        me.submit("/deposit", newRequestId(), "abc");      // invalid amount
+        me.submit("/withdraw", newRequestId(), "99999999"); // above the limit
 
-        assertThat(statementRows()).isEqualTo(before + 1);
+        assertThat(me.statementRows()).isEqualTo(1);
+    }
+
+    // ---------- customers and security (v0.8) ----------
+
+    @Test
+    void eachCustomerSeesOnlyTheirOwnMoney() throws Exception {
+        me.submit("/deposit", newRequestId(), "70.00");
+        Browser other = newCustomer();
+        other.submit("/deposit", newRequestId(), "5.00");
+
+        assertThat(balance(me.home())).isEqualByComparingTo("70.00");
+        assertThat(balance(other.home())).isEqualByComparingTo("5.00");
+        assertThat(other.statementRows()).isEqualTo(1);
     }
 
     @Test
-    void simultaneousWithdrawalsNeverOverdraw() throws Exception {
-        BigDecimal current = balance(home());
-        if (current.signum() > 0) {
-            submit("/withdraw", newRequestId(), current.toPlainString());
-        }
-        submit("/deposit", newRequestId(), "100.00");
-        int before = statementRows();
+    void anonymousVisitorOnlySeesTheWelcomeScreen() throws Exception {
+        String page = new Browser().get("/").body();
 
-        runAtTheSameTime(10, () -> post("/withdraw", newRequestId(), "80.00"));
+        assertThat(page).contains("href=\"/login\"").doesNotContain("id=\"balance\"");
+    }
 
-        assertThat(balance(home())).isEqualByComparingTo("20.00");
-        assertThat(statementRows()).isEqualTo(before + 1);
+    @Test
+    void anonymousVisitorIsSentToSignIn() throws Exception {
+        HttpResponse<String> response = new Browser().get("/statement");
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/login"));
+    }
+
+    @Test
+    void formWithoutCsrfTokenIsRefused() throws Exception {
+        HttpResponse<String> response = me.postWithoutCsrf("/deposit", form("requestId", newRequestId(), "amount", "1.00"));
+
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(balance(me.home())).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void signInWithCpfAlsoWorks() throws Exception {
+        Browser browser = new Browser();
+        String cpf = validCpf();
+        browser.signUp("Maria Souza", cpf, uniqueEmail());
+
+        HttpResponse<String> response = browser.signIn(cpf, PASSWORD);
+
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/#atm"));
+        assertThat(browser.home()).contains("Hello, Maria");
+    }
+
+    @Test
+    void wrongPasswordIsRejected() throws Exception {
+        Browser browser = new Browser();
+        String email = uniqueEmail();
+        browser.signUp("João Lima", validCpf(), email);
+
+        HttpResponse<String> response = browser.signIn(email, "not-the-password");
+
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/login?error"));
+        assertThat(browser.get("/login?error").body()).contains("Wrong CPF/email or password.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"123.456.789-00", "111.111.111-11", "1234", ""})
+    void signUpRejectsInvalidCpf(String cpf) throws Exception {
+        String page = new Browser().signUp("Ana Reis", cpf, uniqueEmail()).body();
+
+        assertThat(message(page)).isEqualTo("Enter a valid CPF.");
+    }
+
+    @Test
+    void signUpRejectsDuplicateCpfAndEmail() throws Exception {
+        String cpf = validCpf();
+        String email = uniqueEmail();
+        new Browser().signUp("Ana Reis", cpf, email);
+
+        assertThat(message(new Browser().signUp("Ana Reis", cpf, uniqueEmail()).body()))
+                .isEqualTo("There is already an account for this CPF.");
+        assertThat(message(new Browser().signUp("Ana Reis", validCpf(), email).body()))
+                .isEqualTo("There is already an account for this email.");
+    }
+
+    @Test
+    void signUpRejectsShortPassword() throws Exception {
+        Browser browser = new Browser();
+        browser.get("/signup");
+        String page = browser.post("/signup", form("name", "Ana Reis", "cpf", validCpf(),
+                "email", uniqueEmail(), "password", "short")).body();
+
+        assertThat(message(page)).isEqualTo("The password must have 8 to 72 characters.");
+    }
+
+    @Test
+    void passwordIsStoredOnlyAsBcryptHash() throws Exception {
+        String email = uniqueEmail();
+        new Browser().signUp("Rafa Dias", validCpf(), email);
+
+        String hash = customers.findByEmail(email).orElseThrow().getPasswordHash();
+        assertThat(hash).startsWith("$2a$").doesNotContain(PASSWORD);
+    }
+
+    @Test
+    void exitSignsOut() throws Exception {
+        me.post("/logout", Map.of());
+
+        assertThat(me.get("/statement").statusCode()).isEqualTo(302);
+        assertThat(me.get("/").body()).doesNotContain("id=\"balance\"");
+    }
+
+    // ---------- pages and HTTP ----------
+
+    @Test
+    void openingDepositInTheAddressBarRedirectsHome() throws Exception {
+        assertThat(me.get("/deposit").statusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void unknownPageShowsFinLabNotFoundPage() throws Exception {
+        HttpResponse<String> response = me.get("/unknown");
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).contains("FinLab").contains("Page not found.").doesNotContain("Whitelabel");
+    }
+
+    @Test
+    void wrongMethodShowsFinLabErrorPage() throws Exception {
+        HttpResponse<String> response = me.send(me.request("/")
+                .header("X-CSRF-TOKEN", me.csrf)
+                .PUT(HttpRequest.BodyPublishers.noBody()).build());
+
+        assertThat(response.statusCode()).isEqualTo(405);
+        assertThat(response.body()).contains("FinLab").doesNotContain("Whitelabel");
     }
 
     @Test
     void afterAnOperationTheAtmScreenStaysOpen() throws Exception {
-        HttpResponse<String> response = send(browserRequest(url("/deposit"))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("amount=1.00&requestId=" + newRequestId()))
-                .build());
+        HttpResponse<String> response = me.post("/deposit", form("requestId", newRequestId(), "amount", "1.00"));
 
         assertThat(response.statusCode()).isEqualTo(302);
-        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(
-                location -> assertThat(location).endsWith("/#atm"));
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/#atm"));
     }
 
     @Test
     void atmStylesAndScriptAreServed() throws Exception {
-        assertThat(send(browserRequest(url("/css/atm.css")).GET().build()).statusCode()).isEqualTo(200);
-        assertThat(send(browserRequest(url("/js/atm.js")).GET().build()).statusCode()).isEqualTo(200);
+        Browser anonymous = new Browser();
+        assertThat(anonymous.get("/css/atm.css").statusCode()).isEqualTo(200);
+        assertThat(anonymous.get("/js/atm.js").statusCode()).isEqualTo(200);
     }
 
     // ---------- helpers ----------
 
-    private int statementRows() throws Exception {
-        String page = send(browserRequest(url("/statement")).GET().build()).body();
-        return Math.max(0, page.split("<tr>").length - 2); // minus the text before the table and the header row
+    /** Signs up a brand-new customer and returns a browser already signed in as them. */
+    private Browser newCustomer() throws Exception {
+        Browser browser = new Browser();
+        String email = uniqueEmail();
+        HttpResponse<String> signUp = browser.signUp("Adrian Lopes", validCpf(), email);
+        assertThat(signUp.statusCode()).as("sign-up redirects to sign-in").isEqualTo(302);
+        HttpResponse<String> signIn = browser.signIn(email, PASSWORD);
+        assertThat(signIn.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/#atm"));
+        browser.home(); // picks up the CSRF token of the new session
+        return browser;
     }
 
-    private String home() throws Exception {
-        return send(browserRequest(url("/")).GET().build()).body();
-    }
+    /** One browser = one cookie jar = one session. */
+    private class Browser {
+        private final HttpClient client = HttpClient.newBuilder()
+                .cookieHandler(new CookieManager())
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+        private String csrf = "";
 
-    /** Sends the form, then opens the page the redirect points to, like a browser. */
-    private String submit(String path, String requestId, String amount) throws Exception {
-        post(path, requestId, amount);
-        return home();
-    }
-
-    private void post(String path, String requestId, String amount) throws Exception {
-        StringBuilder form = new StringBuilder("amount=" + encode(amount));
-        if (requestId != null) {
-            form.append("&requestId=").append(encode(requestId));
+        HttpResponse<String> get(String path) throws Exception {
+            HttpResponse<String> response = send(request(path).GET().build());
+            Matcher m = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"").matcher(response.body());
+            if (m.find()) {
+                csrf = m.group(1);
+            }
+            return response;
         }
-        send(browserRequest(url(path))
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(form.toString()))
-                .build());
+
+        String home() throws Exception {
+            return get("/").body();
+        }
+
+        HttpResponse<String> post(String path, Map<String, String> fields) throws Exception {
+            Map<String, String> withToken = new LinkedHashMap<>(fields);
+            withToken.put("_csrf", csrf);
+            return postWithoutCsrf(path, withToken);
+        }
+
+        HttpResponse<String> postWithoutCsrf(String path, Map<String, String> fields) throws Exception {
+            String body = fields.entrySet().stream()
+                    .map(e -> encode(e.getKey()) + "=" + encode(e.getValue()))
+                    .collect(Collectors.joining("&"));
+            return send(request(path)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build());
+        }
+
+        /** Sends the form, then opens the page the redirect points to, like a browser. */
+        String submit(String path, String requestId, String amount) throws Exception {
+            post(path, form("requestId", requestId, "amount", amount));
+            return home();
+        }
+
+        HttpResponse<String> signUp(String name, String cpf, String email) throws Exception {
+            get("/signup");
+            return post("/signup", form("name", name, "cpf", cpf, "email", email, "password", PASSWORD));
+        }
+
+        HttpResponse<String> signIn(String login, String password) throws Exception {
+            get("/login");
+            return post("/login", form("username", login, "password", password));
+        }
+
+        int statementRows() throws Exception {
+            String page = get("/statement").body();
+            return Math.max(0, page.split("<tr>").length - 2); // minus the text before the table and the header row
+        }
+
+        /** Browsers always ask for HTML; Spring answers errors in JSON to clients that don't. */
+        HttpRequest.Builder request(String path) {
+            return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Accept", "text/html");
+        }
+
+        HttpResponse<String> send(HttpRequest request) throws Exception {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
     }
 
-    private HttpResponse<String> send(HttpRequest request) throws Exception {
-        return browser.send(request, HttpResponse.BodyHandlers.ofString());
-    }
-
-    /** Browsers always ask for HTML; Spring answers errors in JSON to clients that don't. */
-    private static HttpRequest.Builder browserRequest(URI uri) {
-        return HttpRequest.newBuilder(uri).header("Accept", "text/html");
-    }
-
-    private URI url(String path) {
-        return URI.create("http://localhost:" + port + path);
+    private static Map<String, String> form(String... keyValues) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (int i = 0; i < keyValues.length; i += 2) {
+            map.put(keyValues[i], keyValues[i + 1]);
+        }
+        return map;
     }
 
     private static String encode(String value) {
@@ -282,10 +444,34 @@ class AccountFlowTest {
         return UUID.randomUUID().toString();
     }
 
+    private static String uniqueEmail() {
+        return "user-" + UUID.randomUUID() + "@finlab.test";
+    }
+
+    /** A random CPF with correct check digits. */
+    static String validCpf() {
+        int[] d = new int[11];
+        for (int i = 0; i < 9; i++) {
+            d[i] = ThreadLocalRandom.current().nextInt(10);
+        }
+        for (int length = 9; length <= 10; length++) {
+            int sum = 0;
+            for (int i = 0; i < length; i++) {
+                sum += d[i] * (length + 1 - i);
+            }
+            int rest = (sum * 10) % 11;
+            d[length] = rest == 10 ? 0 : rest;
+        }
+        StringBuilder cpf = new StringBuilder();
+        for (int digit : d) {
+            cpf.append(digit);
+        }
+        return cpf.chars().distinct().count() == 1 ? validCpf() : cpf.toString();
+    }
+
     private static BigDecimal balance(String html) {
         String text = stripTags(find(html, "id=\"balance\"[^>]*>(.*?)</"));
-        String digits = text.replace("Balance:", "").replace("R$", "")
-                .replace(NBSP, "").replace(" ", "")
+        String digits = text.replace("R$", "").replace(NBSP, "").replace(" ", "")
                 .replace(".", "").replace(",", ".");
         return new BigDecimal(digits);
     }

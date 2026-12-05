@@ -1,65 +1,46 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>FinLab ATM</title>
-    <link rel="stylesheet" href="/css/atm.css">
-</head>
+<head th:replace="~{layout :: head('FinLab ATM')}"></head>
 <body>
-<main class="scene">
-    <div class="atm">
-        <div class="sign">FIN<span>LAB</span> ATM</div>
+<main th:replace="~{layout :: atm(~{::#screen}, false)}">
+    <div id="screen">
+        <!-- 1. Welcome: what you see from a distance -->
+        <section class="view welcome">
+            <div class="logo">Fin<span>Lab</span></div>
+            <p class="hint" th:if="${firstName == null}">Welcome! Tap below to sign in.</p>
+            <p class="hint" th:if="${firstName != null}" th:text="|Welcome back, ${firstName}!|">Welcome back!</p>
+            <!-- Signed out: zoom in, then go to the sign-in screen. Signed in: just zoom in. -->
+            <a class="btn btn-access" th:if="${firstName == null}" href="/login" data-href="/login">Access</a>
+            <button type="button" class="btn-access" th:if="${firstName != null}">Access</button>
+        </section>
 
-        <div class="screen">
-            <!-- 1. Welcome: what you see from a distance -->
-            <section class="view welcome">
-                <div class="logo">Fin<span>Lab</span></div>
-                <p class="hint">Welcome! Tap below to use the ATM.</p>
-                <button type="button" class="btn-access">Access</button>
-            </section>
-
-            <!-- 2. Account: the screen after "Access" -->
-            <section class="view account">
-                <div class="top">
-                    <span class="brand">Fin<span>Lab</span></span>
-                    <span>
-                        <a class="btn btn-ghost" href="/statement">Statement</a>
-                        <button type="button" class="btn-ghost btn-exit">Exit</button>
-                    </span>
-                </div>
-
-                <h2 class="balance-line">Balance <strong id="balance" th:text="${balance}">R$ 0,00</strong></h2>
-                <p id="message" th:text="${message}"></p>
-
-                <form class="operation" method="post">
-                    <input type="hidden" name="requestId" th:value="${requestId}">
-                    <input type="number" name="amount" step="0.01" min="0.01" placeholder="Amount" required>
-                    <button class="btn-deposit" formaction="/deposit">Deposit</button>
-                    <button class="btn-withdraw" formaction="/withdraw">Withdraw</button>
-                </form>
-
-                <div class="recent">
-                    <h3>Recent transactions</h3>
-                    <div th:replace="~{fragments :: transactions(${transactions.size() > 3 ? transactions.subList(0, 3) : transactions})}"></div>
-                </div>
-            </section>
-        </div>
-
-        <!-- decoration only -->
-        <div class="hardware" aria-hidden="true">
-            <div class="keypad">
-                <span>1</span><span>2</span><span>3</span>
-                <span>4</span><span>5</span><span>6</span>
-                <span>7</span><span>8</span><span>9</span>
-                <span>*</span><span>0</span><span>#</span>
+        <!-- 2. Account: only rendered for a signed-in customer -->
+        <section class="view account" th:if="${firstName != null}">
+            <div class="top">
+                <span class="brand" th:text="|Hello, ${firstName}|">Hello</span>
+                <span>
+                    <a class="btn btn-ghost" href="/statement">Statement</a>
+                    <form class="inline" th:action="@{/logout}" method="post">
+                        <button class="btn-ghost btn-exit">Exit</button>
+                    </form>
+                </span>
             </div>
-            <div class="slots">
-                <div class="slot">CARD</div>
-                <div class="slot">RECEIPT</div>
-                <div class="slot cash">CASH</div>
+
+            <h2 class="balance-line">Balance <strong id="balance" th:text="${balance}">R$ 0,00</strong></h2>
+            <p id="message" th:text="${message}"></p>
+
+            <form class="operation" th:action="@{/deposit}" method="post">
+                <input type="hidden" name="requestId" th:value="${requestId}">
+                <input type="number" name="amount" step="0.01" min="0.01" placeholder="Amount" required>
+                <button class="btn-deposit" formaction="/deposit">Deposit</button>
+                <button class="btn-withdraw" formaction="/withdraw">Withdraw</button>
+            </form>
+
+            <div class="recent">
+                <h3>Recent transactions</h3>
+                <div th:replace="~{fragments :: transactions(${transactions.size() > 3 ? transactions.subList(0, 3) : transactions})}"></div>
             </div>
-        </div>
+        </section>
     </div>
 </main>
 

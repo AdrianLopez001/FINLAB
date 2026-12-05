@@ -10,7 +10,7 @@
 <!-- The full statement, shown as a receipt printed by the ATM -->
 <div class="receipt">
     <h1>FinLab ATM</h1>
-    <p class="sub">Account statement</p>
+    <p class="sub">Account statement · <span th:text="${firstName}">Customer</span></p>
     <p class="total">Balance: <strong id="balance" th:text="${balance}">R$ 0,00</strong></p>
 
     <div th:replace="~{fragments :: transactions(${transactions})}"></div>

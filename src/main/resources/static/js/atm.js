@@ -1,6 +1,6 @@
 // FinLab ATM: zooms into the ATM screen when the user taps "Access".
 // The open state lives in the URL (#atm), so it survives the redirect
-// after a deposit or withdrawal.
+// after a deposit or withdrawal. Sign-in and sign-up pages start open.
 
 const scene = document.querySelector('.scene');
 const atm = document.querySelector('.atm');
@@ -32,18 +32,20 @@ function open(animated) {
     }
 }
 
-function close() {
-    scene.classList.remove('open');
-    atm.style.transform = 'none';
-    history.replaceState(null, '', '/');
+const access = document.querySelector('.btn-access');
+if (access) {
+    access.addEventListener('click', (event) => {
+        if (access.dataset.href) {
+            // Signed out: zoom in first, then go to the sign-in screen.
+            event.preventDefault();
+            zoomToScreen();
+            setTimeout(() => { location.href = access.dataset.href; }, 650);
+            return;
+        }
+        history.replaceState(null, '', '#atm');
+        open(true);
+    });
 }
-
-document.querySelector('.btn-access').addEventListener('click', () => {
-    history.replaceState(null, '', '#atm');
-    open(true);
-});
-
-document.querySelector('.btn-exit').addEventListener('click', close);
 
 window.addEventListener('resize', () => {
     if (scene.classList.contains('open')) {
@@ -51,11 +53,11 @@ window.addEventListener('resize', () => {
     }
 });
 
-// After the first click, block the buttons so the form isn't sent twice.
-document.querySelector('.operation').addEventListener('submit', (event) => {
-    setTimeout(() => event.target.querySelectorAll('button').forEach(b => b.disabled = true), 0);
-});
+// After the first click, block the buttons so a form isn't sent twice.
+document.querySelectorAll('form').forEach(form => form.addEventListener('submit', () => {
+    setTimeout(() => form.querySelectorAll('button').forEach(b => b.disabled = true), 0);
+}));
 
-if (location.hash === '#atm') {
+if (location.hash === '#atm' || scene.dataset.open === 'true') {
     open(false);
 }

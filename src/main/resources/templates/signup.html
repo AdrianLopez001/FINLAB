@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('FinLab ATM · Create account')}"></head>
+<body>
+<main th:replace="~{layout :: atm(~{::#screen}, true)}">
+    <div id="screen">
+        <section class="view account">
+            <div class="top">
+                <span class="brand">Fin<span>Lab</span></span>
+                <a class="btn btn-ghost" href="/login">Back</a>
+            </div>
+
+            <h2 class="balance-line"><strong>Create your account</strong></h2>
+            <p id="message" th:text="${message}"></p>
+
+            <form class="stack" th:action="@{/signup}" method="post">
+                <input name="name" placeholder="Full name" th:value="${name}" autocomplete="name" required>
+                <input name="cpf" placeholder="CPF" th:value="${cpf}" inputmode="numeric" required>
+                <input type="email" name="email" placeholder="Email" th:value="${email}" autocomplete="email" required>
+                <input type="password" name="password" placeholder="Password (8+ characters)" minlength="8" autocomplete="new-password" required>
+                <button class="btn-deposit" type="submit">Create account</button>
+            </form>
+        </section>
+    </div>
+</main>
+
+<script src="/js/atm.js"></script>
+</body>
+</html>

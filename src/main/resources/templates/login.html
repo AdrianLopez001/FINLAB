@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('FinLab ATM · Sign in')}"></head>
+<body>
+<main th:replace="~{layout :: atm(~{::#screen}, true)}">
+    <div id="screen">
+        <section class="view account">
+            <div class="top">
+                <span class="brand">Fin<span>Lab</span></span>
+                <a class="btn btn-ghost" href="/">Back</a>
+            </div>
+
+            <h2 class="balance-line"><strong>Sign in</strong></h2>
+            <p id="message" th:text="${param.error != null} ? 'Wrong CPF/email or password.' : ${message}"></p>
+
+            <!-- Spring Security reads "username" and "password" and checks the BCrypt hash. -->
+            <form class="stack" th:action="@{/login}" method="post">
+                <input name="username" placeholder="CPF or email" autocomplete="username" required>
+                <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+                <button class="btn-deposit" type="submit">Sign in</button>
+            </form>
+
+            <p class="hint">New here? <a href="/signup">Create your account</a></p>
+        </section>
+    </div>
+</main>
+
+<script src="/js/atm.js"></script>
+</body>
+</html>

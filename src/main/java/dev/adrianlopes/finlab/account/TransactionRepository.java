@@ -11,7 +11,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     boolean existsByRequestId(String requestId);
 
-    List<Transaction> findTop10ByOrderByIdDesc();
+    List<Transaction> findTop10ByAccountIdOrderByIdDesc(Long accountId);
 
-    List<Transaction> findAllByOrderByIdDesc();
+    List<Transaction> findAllByAccountIdOrderByIdDesc(Long accountId);
 }
