@@ -5,7 +5,7 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
-![Version](https://img.shields.io/badge/version-v0.8-blue)
+![Version](https://img.shields.io/badge/version-v0.9-blue)
 
 ---
 
@@ -23,7 +23,7 @@ Every version follows the same cycle:
 
 Each change brings new questions, and those become the next improvements. The git history is part of the project: every version is tagged, so you can check out any of them and see exactly where the code was at that point.
 
-## What it does (v0.8)
+## What it does (v0.9)
 
 A digital bank where each customer **signs up with their CPF**, signs in and gets **their own account**, used through an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
 
@@ -33,6 +33,7 @@ A digital bank where each customer **signs up with their CPF**, signs in and get
 - Keeps a **statement**: every operation with date and time, type, amount and the balance after it
 - **Sign-up** with name, CPF (check digits validated), email and password; **sign-in** with CPF or email
 - Each customer only ever sees and moves **their own** account
+- **Pix** to another customer, using their CPF or email as the key; both statements show the transfer
 
 Everything is stored in **PostgreSQL**, so the balance and the history survive restarts.
 
@@ -88,6 +89,9 @@ finlab/
     │   │   │   ├── SecurityConfig.java       # public vs protected pages, form login, logout, CSRF on
     │   │   │   ├── CustomerUserDetailsService.java  # finds the customer by CPF or email
     │   │   │   └── FinlabUser.java           # the signed-in customer kept in the session
+    │   │   ├── pix/
+    │   │   │   ├── PixService.java           # Pix rules: find the key, lock both accounts in id order, move the money
+    │   │   │   └── PixController.java        # POST /pix
     │   │   └── account/
     │   │       ├── AccountController.java    # HTTP: routes, messages, which page to show
     │   │       ├── AccountService.java       # business rules, one database transaction per operation
@@ -104,7 +108,8 @@ finlab/
     │       ├── application.properties        # port, database and session settings
     │       ├── db/migration/
     │       │   ├── V1__create_account_and_transactions.sql  # tables, created by Flyway
-    │       │   └── V2__customers_and_accounts.sql            # customers; accounts and rows get an owner
+    │       │   ├── V2__customers_and_accounts.sql            # customers; accounts and rows get an owner
+    │       │   └── V3__pix_transfers.sql                     # PIX_SENT / PIX_RECEIVED rows with the other side's name
     │       ├── static/
     │       │   ├── css/atm.css               # the ATM scene (wall, machine, screen, receipt)
     │       │   └── js/atm.js                 # zoom into the screen, Exit, block double clicks
@@ -141,6 +146,7 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `home.html` / `statement.html` / `error.html` | The pages, rendered by Thymeleaf |
 | `SecurityConfig` | `/`, `/login`, `/signup` and static files are public; everything else needs a signed-in customer. CSRF tokens protect every form |
 | `@AuthenticationPrincipal FinlabUser` | Controllers take the customer id from the session, never from a form field |
+| `PixService` | One database transaction per Pix: lock both accounts (lower id first, so crossed Pix never deadlock), debit, credit, write both statement rows |
 | `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
 The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshing the page doesn't submit the operation again.
@@ -148,6 +154,11 @@ The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshi
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v0.9](https://github.com/AdrianLopez001/FINLAB/tree/v0.9) — Pix between customers
+
+- **Problem:** each customer had their own account, but money could only go in and out of it. A bank where customers can't pay each other isn't much of a bank.
+- **Solution:** Pix using the payee's CPF or email as the key. One database transaction debits the payer, credits the payee and writes two statement rows (`PIX_SENT` / `PIX_RECEIVED`, with the other side's name). Both accounts are locked with `SELECT ... FOR UPDATE` always in the same order (lower id first), so a Pix from A to B and one from B to A at the same instant never deadlock. The test for that case found a real bug: reading the accounts before locking them left a stale copy in Hibernate's first-level cache, and the locked read returned that copy, losing updates. Now only the ids are read before the lock. Flyway V3 extends the statement; 71 tests passing.
 
 ### [v0.8](https://github.com/AdrianLopez001/FINLAB/tree/v0.8) — Customers, sign-up and sign-in
 

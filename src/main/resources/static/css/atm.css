@@ -53,7 +53,7 @@ body {
 .screen {
     position: relative;
     width: 328px;
-    height: 250px;
+    height: 276px;
     padding: 12px 14px;
     border: 8px solid #2b303a;
     border-radius: 8px;
@@ -160,6 +160,8 @@ button, .btn {
 
 .btn-deposit { background: #15803d; color: #fff; }
 .btn-withdraw { background: #1d4ed8; color: #fff; }
+.btn-pix { background: #0d9488; color: #fff; }
+.operation.pix .amount { flex: 0 0 74px; }
 .btn-ghost { background: transparent; color: #9fb3c8; border: 1px solid #2f4a62; }
 .btn-access { padding: 8px 26px; font-size: 13px; background: #4ade80; color: #0b1220; }
 button:disabled { opacity: .5; cursor: wait; }

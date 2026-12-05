@@ -12,11 +12,18 @@ public record TransactionView(String dateTime, String type, String amount, Strin
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
 
     public static TransactionView from(Transaction transaction) {
-        boolean deposit = transaction.getType() == TransactionType.DEPOSIT;
+        String description = switch (transaction.getType()) {
+            case DEPOSIT -> "Deposit";
+            case WITHDRAWAL -> "Withdrawal";
+            case PIX_SENT -> "Pix to " + transaction.getCounterparty();
+            case PIX_RECEIVED -> "Pix from " + transaction.getCounterparty();
+        };
+        boolean moneyIn = transaction.getType() == TransactionType.DEPOSIT
+                || transaction.getType() == TransactionType.PIX_RECEIVED;
         return new TransactionView(
                 transaction.getCreatedAt().atZoneSameInstant(BRAZIL_TIME).format(DATE_TIME),
-                deposit ? "Deposit" : "Withdrawal",
-                (deposit ? "+ " : "- ") + Money.format(transaction.getAmount()),
+                description,
+                (moneyIn ? "+ " : "- ") + Money.format(transaction.getAmount()),
                 Money.format(transaction.getBalanceAfter())
         );
     }

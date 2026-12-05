@@ -27,7 +27,8 @@ public class Transaction {
     @Column(name = "account_id", nullable = false)
     private Long accountId;
 
-    @Column(name = "request_id", nullable = false, unique = true)
+    /** The form that created this row. Null on the payee's side of a Pix. */
+    @Column(name = "request_id", unique = true)
     private String requestId;
 
     @Enumerated(EnumType.STRING)
@@ -43,6 +44,10 @@ public class Transaction {
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
+    /** The other customer in a Pix; null for deposits and withdrawals. */
+    @Column
+    private String counterparty;
+
     protected Transaction() {
         // required by JPA
     }
@@ -56,10 +61,17 @@ public class Transaction {
         this.createdAt = OffsetDateTime.now();
     }
 
+    public Transaction(Long accountId, String requestId, TransactionType type, BigDecimal amount,
+                       BigDecimal balanceAfter, String counterparty) {
+        this(accountId, requestId, type, amount, balanceAfter);
+        this.counterparty = counterparty;
+    }
+
     public Long getAccountId() { return accountId; }
     public String getRequestId() { return requestId; }
     public TransactionType getType() { return type; }
     public BigDecimal getAmount() { return amount; }
     public BigDecimal getBalanceAfter() { return balanceAfter; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
+    public String getCounterparty() { return counterparty; }
 }

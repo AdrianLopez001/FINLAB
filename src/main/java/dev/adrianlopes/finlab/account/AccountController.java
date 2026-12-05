@@ -32,6 +32,7 @@ public class AccountController {
             model.addAttribute("firstName", user.getFirstName());
             model.addAttribute("balance", Money.format(service.getBalance(user.getCustomerId())));
             model.addAttribute("requestId", UUID.randomUUID().toString());
+            model.addAttribute("pixRequestId", UUID.randomUUID().toString());
             model.addAttribute("transactions", service.recentTransactions(user.getCustomerId())
                     .stream().map(TransactionView::from).toList());
         }

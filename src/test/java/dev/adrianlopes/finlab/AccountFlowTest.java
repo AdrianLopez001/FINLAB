@@ -306,6 +306,105 @@ class AccountFlowTest {
         assertThat(me.get("/").body()).doesNotContain("id=\"balance\"");
     }
 
+    // ---------- Pix (v0.9) ----------
+
+    @Test
+    void pixMovesMoneyBetweenCustomers() throws Exception {
+        me.submit("/deposit", newRequestId(), "100.00");
+        Browser maria = newCustomer();
+
+        String page = pix(me, maria.email, "30.00");
+
+        assertThat(balance(page)).isEqualByComparingTo("70.00");
+        assertThat(message(page)).isEqualTo("Pix of R$" + NBSP + "30,00 sent to Adrian Lopes.");
+        assertThat(balance(maria.home())).isEqualByComparingTo("30.00");
+        assertThat(me.get("/statement").body()).contains("Pix to Adrian Lopes");
+        assertThat(maria.get("/statement").body()).contains("Pix from Adrian Lopes");
+    }
+
+    @Test
+    void pixKeyCanBeTheCpfWithPunctuation() throws Exception {
+        me.submit("/deposit", newRequestId(), "10.00");
+        Browser other = newCustomer();
+        String formatted = other.cpf.replaceAll("(\\d{3})(\\d{3})(\\d{3})(\\d{2})", "$1.$2.$3-$4");
+
+        pix(me, formatted, "4.00");
+
+        assertThat(balance(other.home())).isEqualByComparingTo("4.00");
+    }
+
+    @Test
+    void pixToUnknownKeyIsRejected() throws Exception {
+        me.submit("/deposit", newRequestId(), "10.00");
+
+        String page = pix(me, "nobody@finlab.test", "1.00");
+
+        assertThat(balance(page)).isEqualByComparingTo("10.00");
+        assertThat(message(page)).isEqualTo("No account found for this Pix key.");
+    }
+
+    @Test
+    void pixToYourselfIsRejected() throws Exception {
+        me.submit("/deposit", newRequestId(), "10.00");
+
+        String page = pix(me, me.email, "1.00");
+
+        assertThat(balance(page)).isEqualByComparingTo("10.00");
+        assertThat(message(page)).isEqualTo("You can't send a Pix to yourself.");
+    }
+
+    @Test
+    void pixAboveBalanceMovesNothing() throws Exception {
+        me.submit("/deposit", newRequestId(), "10.00");
+        Browser other = newCustomer();
+
+        String page = pix(me, other.email, "10.01");
+
+        assertThat(message(page)).isEqualTo("Insufficient balance.");
+        assertThat(balance(page)).isEqualByComparingTo("10.00");
+        assertThat(other.statementRows()).isZero();
+    }
+
+    @Test
+    void pixFormSentTwiceIsAppliedOnce() throws Exception {
+        me.submit("/deposit", newRequestId(), "10.00");
+        Browser other = newCustomer();
+        String requestId = newRequestId();
+
+        runAtTheSameTime(2, () -> me.post("/pix", form("requestId", requestId, "key", other.email, "amount", "3.00")));
+
+        assertThat(balance(me.home())).isEqualByComparingTo("7.00");
+        assertThat(balance(other.home())).isEqualByComparingTo("3.00");
+    }
+
+    @Test
+    void crossPixAtTheSameTimeNeverDeadlocksNorLosesMoney() throws Exception {
+        Browser other = newCustomer();
+        me.submit("/deposit", newRequestId(), "100.00");
+        other.submit("/deposit", newRequestId(), "100.00");
+
+        // 20 Pix from me to other and 20 from other to me, all released at the same instant.
+        java.util.Queue<String> answers = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        runAtTheSameTime(40, new Action() {
+            private final java.util.concurrent.atomic.AtomicInteger turn = new java.util.concurrent.atomic.AtomicInteger();
+            @Override
+            public void run() throws Exception {
+                boolean mine = turn.getAndIncrement() % 2 == 0;
+                Browser from = mine ? me : other;
+                Browser to = mine ? other : me;
+                HttpResponse<String> response = from.post("/pix", form("requestId", newRequestId(), "key", to.email, "amount", "1.00"));
+                answers.add(response.statusCode() + " " + response.headers().firstValue("Location").orElse("-"));
+            }
+        });
+
+        assertThat(answers).hasSize(40).allSatisfy(a -> assertThat(a).isEqualTo("302 http://localhost:" + port + "/#atm"));
+        BigDecimal mine = balance(me.home());
+        BigDecimal theirs = balance(other.home());
+        assertThat(mine.add(theirs)).as("no money created or lost").isEqualByComparingTo("200.00");
+        assertThat(mine).isEqualByComparingTo("100.00");
+        assertThat(me.statementRows()).isEqualTo(1 + 40); // deposit + 20 sent + 20 received
+    }
+
     // ---------- pages and HTTP ----------
 
     @Test
@@ -352,7 +451,10 @@ class AccountFlowTest {
     private Browser newCustomer() throws Exception {
         Browser browser = new Browser();
         String email = uniqueEmail();
-        HttpResponse<String> signUp = browser.signUp("Adrian Lopes", validCpf(), email);
+        String cpf = validCpf();
+        browser.email = email;
+        browser.cpf = cpf;
+        HttpResponse<String> signUp = browser.signUp("Adrian Lopes", cpf, email);
         assertThat(signUp.statusCode()).as("sign-up redirects to sign-in").isEqualTo(302);
         HttpResponse<String> signIn = browser.signIn(email, PASSWORD);
         assertThat(signIn.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/#atm"));
@@ -367,6 +469,8 @@ class AccountFlowTest {
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
         private String csrf = "";
+        private String email;
+        private String cpf;
 
         HttpResponse<String> get(String path) throws Exception {
             HttpResponse<String> response = send(request(path).GET().build());
@@ -428,6 +532,11 @@ class AccountFlowTest {
         }
     }
 
+    private String pix(Browser from, String key, String amount) throws Exception {
+        from.post("/pix", form("requestId", newRequestId(), "key", key, "amount", amount));
+        return from.home();
+    }
+
     private static Map<String, String> form(String... keyValues) {
         Map<String, String> map = new LinkedHashMap<>();
         for (int i = 0; i < keyValues.length; i += 2) {
@@ -477,7 +586,8 @@ class AccountFlowTest {
     }
 
     private static String message(String html) {
-        return stripTags(find(html, "id=\"message\"[^>]*>(.*?)</p>")).trim();
+        return stripTags(find(html, "id=\"message\"[^>]*>(.*?)</p>")).trim()
+                .replace("&#39;", "'").replace("&quot;", "\"").replace("&amp;", "&"); // HTML-escaped by Thymeleaf
     }
 
     private static String token(String html) {

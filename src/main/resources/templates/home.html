@@ -36,9 +36,17 @@
                 <button class="btn-withdraw" formaction="/withdraw">Withdraw</button>
             </form>
 
+            <!-- Pix: the key is the payee's CPF or email -->
+            <form class="operation pix" th:action="@{/pix}" method="post">
+                <input type="hidden" name="requestId" th:value="${pixRequestId}">
+                <input name="key" placeholder="Pix key (CPF or email)" required>
+                <input class="amount" type="number" name="amount" step="0.01" min="0.01" placeholder="Amount" required>
+                <button class="btn-pix">Send Pix</button>
+            </form>
+
             <div class="recent">
                 <h3>Recent transactions</h3>
-                <div th:replace="~{fragments :: transactions(${transactions.size() > 3 ? transactions.subList(0, 3) : transactions})}"></div>
+                <div th:replace="~{fragments :: transactions(${transactions.size() > 2 ? transactions.subList(0, 2) : transactions})}"></div>
             </div>
         </section>
     </div>
