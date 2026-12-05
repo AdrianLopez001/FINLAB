@@ -4,6 +4,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -17,10 +19,12 @@ public class AccountService {
 
     private final AccountRepository accounts;
     private final TransactionRepository transactions;
+    private final Clock clock;
 
-    public AccountService(AccountRepository accounts, TransactionRepository transactions) {
+    public AccountService(AccountRepository accounts, TransactionRepository transactions, Clock clock) {
         this.accounts = accounts;
         this.transactions = transactions;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -43,7 +47,8 @@ public class AccountService {
         Account account = lockAccountFor(customerId, requestId);
         BigDecimal amount = Money.parse(amountText);
         account.deposit(amount);
-        transactions.save(new Transaction(account.getId(), requestId, TransactionType.DEPOSIT, amount, account.getBalance()));
+        transactions.save(new Transaction(account.getId(), requestId, TransactionType.DEPOSIT, amount,
+                account.getBalance(), OffsetDateTime.now(clock)));
         return amount;
     }
 
@@ -52,7 +57,8 @@ public class AccountService {
         Account account = lockAccountFor(customerId, requestId);
         BigDecimal amount = Money.parse(amountText);
         account.withdraw(amount);
-        transactions.save(new Transaction(account.getId(), requestId, TransactionType.WITHDRAWAL, amount, account.getBalance()));
+        transactions.save(new Transaction(account.getId(), requestId, TransactionType.WITHDRAWAL, amount,
+                account.getBalance(), OffsetDateTime.now(clock)));
         return amount;
     }
 

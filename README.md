@@ -5,7 +5,7 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
-![Version](https://img.shields.io/badge/version-v0.9-blue)
+![Version](https://img.shields.io/badge/version-v1.0-blue)
 
 ---
 
@@ -23,7 +23,7 @@ Every version follows the same cycle:
 
 Each change brings new questions, and those become the next improvements. The git history is part of the project: every version is tagged, so you can check out any of them and see exactly where the code was at that point.
 
-## What it does (v0.9)
+## What it does (v1.0)
 
 A digital bank where each customer **signs up with their CPF**, signs in and gets **their own account**, used through an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
 
@@ -34,6 +34,7 @@ A digital bank where each customer **signs up with their CPF**, signs in and get
 - **Sign-up** with name, CPF (check digits validated), email and password; **sign-in** with CPF or email
 - Each customer only ever sees and moves **their own** account
 - **Pix** to another customer, using their CPF or email as the key; both statements show the transfer
+- **Pix limits**, in Brasília time: up to R$ 5.000,00 per day and R$ 1.000,00 at night (8 p.m. to 6 a.m.); the ATM shows how much can still be sent now
 
 Everything is stored in **PostgreSQL**, so the balance and the history survive restarts.
 
@@ -80,6 +81,7 @@ finlab/
     ├── main/
     │   ├── java/dev/adrianlopes/finlab/
     │   │   ├── FinlabApplication.java        # starts the app (nothing else)
+    │   │   ├── TimeConfig.java               # the Clock used for "now" (tests replace it to travel in time)
     │   │   ├── customer/
     │   │   │   ├── Customer.java             # entity: a person who signed up (password as BCrypt hash)
     │   │   │   ├── CustomerService.java      # sign-up rules: valid CPF, unique CPF/email, password size
@@ -90,14 +92,15 @@ finlab/
     │   │   │   ├── CustomerUserDetailsService.java  # finds the customer by CPF or email
     │   │   │   └── FinlabUser.java           # the signed-in customer kept in the session
     │   │   ├── pix/
-    │   │   │   ├── PixService.java           # Pix rules: find the key, lock both accounts in id order, move the money
+    │   │   │   ├── PixService.java           # Pix rules: find the key, lock both accounts in id order, check limits, move the money
+    │   │   │   ├── PixLimits.java            # daily and night limits, and when each window starts
     │   │   │   └── PixController.java        # POST /pix
     │   │   └── account/
     │   │       ├── AccountController.java    # HTTP: routes, messages, which page to show
     │   │       ├── AccountService.java       # business rules, one database transaction per operation
     │   │       ├── Account.java              # entity: the account row (balance)
     │   │       ├── Transaction.java          # entity: one row of the statement
-    │   │       ├── TransactionType.java      # DEPOSIT or WITHDRAWAL
+    │   │       ├── TransactionType.java      # DEPOSIT, WITHDRAWAL, PIX_SENT, PIX_RECEIVED
     │   │       ├── AccountRepository.java    # database access for the account (with row lock)
     │   │       ├── TransactionRepository.java # database access for the statement
     │   │       ├── TransactionView.java      # a transaction formatted for the page
@@ -123,7 +126,9 @@ finlab/
     │           └── error.html                # error page on the ATM screen (404, 405, ...)
     └── test/java/dev/adrianlopes/finlab/
         ├── AccountFlowTest.java              # uses the app like a browser, against a real PostgreSQL
-        └── account/MoneyTest.java            # unit tests for parsing and formatting
+        ├── account/MoneyTest.java            # unit tests for parsing and formatting
+        ├── customer/CpfTest.java             # unit tests for CPF check digits
+        └── pix/PixLimitsTest.java            # unit tests for the day and night windows
 ```
 
 Each layer only talks to the one below it:
@@ -147,6 +152,7 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `SecurityConfig` | `/`, `/login`, `/signup` and static files are public; everything else needs a signed-in customer. CSRF tokens protect every form |
 | `@AuthenticationPrincipal FinlabUser` | Controllers take the customer id from the session, never from a form field |
 | `PixService` | One database transaction per Pix: lock both accounts (lower id first, so crossed Pix never deadlock), debit, credit, write both statement rows |
+| `PixLimits` / `Clock` | The limit is checked while the payer's account is locked, by summing today's (and tonight's) `PIX_SENT` rows. "Now" comes from an injected `Clock`, so tests can set any date and hour |
 | `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
 The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshing the page doesn't submit the operation again.
@@ -154,6 +160,11 @@ The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshi
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v1.0](https://github.com/AdrianLopez001/FINLAB/tree/v1.0) — Pix limits
+
+- **Problem:** a Pix had no limit. Anyone with the password, or anyone holding the phone at night, could empty the account in a single transfer.
+- **Solution:** limits like Brazilian banks apply: R$ 5.000,00 per day and R$ 1.000,00 at night (8 p.m. to 6 a.m.), always in Brasília time, wherever the server runs. The amount already sent is the sum of the `PIX_SENT` rows since the window started, and it is checked while the payer's account is locked, so two Pix at the same instant can't both see "limit available" and together go over it. The refusal says how much can still be sent, and the ATM shows the amount available now. "Now" comes from an injected `Clock`, so tests travel to 7:59 p.m., 8 p.m., midnight and the next day without waiting. 86 tests passing.
 
 ### [v0.9](https://github.com/AdrianLopez001/FINLAB/tree/v0.9) — Pix between customers
 

@@ -1,5 +1,6 @@
 package dev.adrianlopes.finlab.account;
 
+import dev.adrianlopes.finlab.pix.PixService;
 import dev.adrianlopes.finlab.security.FinlabUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -21,9 +22,11 @@ import java.util.UUID;
 public class AccountController {
 
     private final AccountService service;
+    private final PixService pixService;
 
-    public AccountController(AccountService service) {
+    public AccountController(AccountService service, PixService pixService) {
         this.service = service;
+        this.pixService = pixService;
     }
 
     @GetMapping("/")
@@ -33,6 +36,7 @@ public class AccountController {
             model.addAttribute("balance", Money.format(service.getBalance(user.getCustomerId())));
             model.addAttribute("requestId", UUID.randomUUID().toString());
             model.addAttribute("pixRequestId", UUID.randomUUID().toString());
+            model.addAttribute("pixAvailable", Money.format(pixService.available(user.getCustomerId())));
             model.addAttribute("transactions", service.recentTransactions(user.getCustomerId())
                     .stream().map(TransactionView::from).toList());
         }

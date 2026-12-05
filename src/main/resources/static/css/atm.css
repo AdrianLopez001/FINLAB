@@ -53,7 +53,7 @@ body {
 .screen {
     position: relative;
     width: 328px;
-    height: 276px;
+    height: 290px;
     padding: 12px 14px;
     border: 8px solid #2b303a;
     border-radius: 8px;
@@ -162,6 +162,8 @@ button, .btn {
 .btn-withdraw { background: #1d4ed8; color: #fff; }
 .btn-pix { background: #0d9488; color: #fff; }
 .operation.pix .amount { flex: 0 0 74px; }
+.limit { font-size: 8.5px; color: #6b8aa6; margin-top: -2px; }
+.limit span { color: #9fe0c0; font-weight: 700; }
 .btn-ghost { background: transparent; color: #9fb3c8; border: 1px solid #2f4a62; }
 .btn-access { padding: 8px 26px; font-size: 13px; background: #4ade80; color: #0b1220; }
 button:disabled { opacity: .5; cursor: wait; }

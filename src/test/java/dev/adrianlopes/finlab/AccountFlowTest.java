@@ -7,6 +7,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -21,6 +24,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,11 +66,57 @@ class AccountFlowTest {
     @Autowired
     private CustomerRepository customers;
 
+    /** The app's clock, replaced by one the tests can move (see TestClockConfig). */
+    @Autowired
+    private MutableClock clock;
+
+    @TestConfiguration
+    static class TestClockConfig {
+        @Bean
+        @Primary
+        MutableClock testClock() {
+            return new MutableClock(brasilia("2026-12-02T15:00"));
+        }
+    }
+
+    /** A Clock whose "now" the test sets. */
+    static class MutableClock extends Clock {
+        private volatile Instant now;
+
+        MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        void set(Instant instant) {
+            this.now = instant;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    private static Instant brasilia(String localDateTime) {
+        return LocalDateTime.parse(localDateTime).atZone(ZoneId.of("America/Sao_Paulo")).toInstant();
+    }
+
     /** The signed-in customer most tests act as. */
     private Browser me;
 
     @BeforeEach
     void signUpAndSignIn() throws Exception {
+        clock.set(brasilia("2026-12-02T15:00")); // a weekday afternoon, unless a test says otherwise
         me = newCustomer();
     }
 
@@ -405,6 +459,89 @@ class AccountFlowTest {
         assertThat(me.statementRows()).isEqualTo(1 + 40); // deposit + 20 sent + 20 received
     }
 
+    // ---------- Pix limits (v1.0) ----------
+
+    @Test
+    void dailyPixLimitIsFiveThousand() throws Exception {
+        me.submit("/deposit", newRequestId(), "6000.00");
+        Browser other = newCustomer();
+
+        pix(me, other.email, "3000.00");
+        pix(me, other.email, "2000.00");
+        String page = pix(me, other.email, "0.01");
+
+        assertThat(message(page)).isEqualTo("Daily Pix limit is R$" + NBSP + "5.000,00. You can still send R$" + NBSP + "0,00 today.");
+        assertThat(balance(page)).isEqualByComparingTo("1000.00");
+        assertThat(balance(other.home())).isEqualByComparingTo("5000.00");
+    }
+
+    @Test
+    void dailyLimitStartsAgainTheNextDay() throws Exception {
+        me.submit("/deposit", newRequestId(), "6000.00");
+        Browser other = newCustomer();
+        pix(me, other.email, "5000.00");
+
+        clock.set(brasilia("2026-12-03T09:00"));
+        String page = pix(me, other.email, "100.00");
+
+        assertThat(message(page)).contains("sent to");
+        assertThat(balance(page)).isEqualByComparingTo("900.00");
+    }
+
+    @Test
+    void nightPixLimitIsOneThousand() throws Exception {
+        clock.set(brasilia("2026-12-02T21:00"));
+        me.submit("/deposit", newRequestId(), "3000.00");
+        Browser other = newCustomer();
+
+        pix(me, other.email, "1000.00");
+        String page = pix(me, other.email, "0.01");
+
+        assertThat(message(page)).isEqualTo("Night Pix limit (8 p.m. to 6 a.m.) is R$" + NBSP
+                + "1.000,00. You can still send R$" + NBSP + "0,00 tonight.");
+        assertThat(balance(page)).isEqualByComparingTo("2000.00");
+
+        clock.set(brasilia("2026-12-03T06:00")); // morning: the night limit is over
+        assertThat(message(pix(me, other.email, "500.00"))).contains("sent to");
+    }
+
+    @Test
+    void theNightLimitCountsAcrossMidnight() throws Exception {
+        me.submit("/deposit", newRequestId(), "3000.00");
+        Browser other = newCustomer();
+
+        clock.set(brasilia("2026-12-02T23:00"));
+        pix(me, other.email, "600.00");
+        clock.set(brasilia("2026-12-03T01:00")); // new day, same night
+        String page = pix(me, other.email, "500.00");
+
+        assertThat(message(page)).endsWith("You can still send R$" + NBSP + "400,00 tonight.");
+        assertThat(message(pix(me, other.email, "400.00"))).contains("sent to");
+    }
+
+    @Test
+    void atmShowsHowMuchPixIsAvailableNow() throws Exception {
+        me.submit("/deposit", newRequestId(), "2000.00");
+        Browser other = newCustomer();
+        pix(me, other.email, "1200.00");
+
+        assertThat(pixAvailable(me.home())).isEqualTo("R$" + NBSP + "3.800,00");
+
+        clock.set(brasilia("2026-12-02T21:00"));
+        assertThat(pixAvailable(other.home())).isEqualTo("R$" + NBSP + "1.000,00");
+    }
+
+    @Test
+    void simultaneousPixCannotGoOverTheDailyLimit() throws Exception {
+        me.submit("/deposit", newRequestId(), "20000.00");
+        Browser other = newCustomer();
+
+        runAtTheSameTime(10, () -> me.post("/pix", form("requestId", newRequestId(), "key", other.email, "amount", "1000.00")));
+
+        assertThat(balance(other.home())).as("only 5 of the 10 fit in the daily limit").isEqualByComparingTo("5000.00");
+        assertThat(balance(me.home())).isEqualByComparingTo("15000.00");
+    }
+
     // ---------- pages and HTTP ----------
 
     @Test
@@ -588,6 +725,10 @@ class AccountFlowTest {
     private static String message(String html) {
         return stripTags(find(html, "id=\"message\"[^>]*>(.*?)</p>")).trim()
                 .replace("&#39;", "'").replace("&quot;", "\"").replace("&amp;", "&"); // HTML-escaped by Thymeleaf
+    }
+
+    private static String pixAvailable(String html) {
+        return stripTags(find(html, "id=\"pix-available\"[^>]*>(.*?)</span>")).trim();
     }
 
     private static String token(String html) {

@@ -52,18 +52,19 @@ public class Transaction {
         // required by JPA
     }
 
-    public Transaction(Long accountId, String requestId, TransactionType type, BigDecimal amount, BigDecimal balanceAfter) {
+    public Transaction(Long accountId, String requestId, TransactionType type, BigDecimal amount,
+                       BigDecimal balanceAfter, OffsetDateTime createdAt) {
+        this(accountId, requestId, type, amount, balanceAfter, createdAt, null);
+    }
+
+    public Transaction(Long accountId, String requestId, TransactionType type, BigDecimal amount,
+                       BigDecimal balanceAfter, OffsetDateTime createdAt, String counterparty) {
         this.accountId = accountId;
         this.requestId = requestId;
         this.type = type;
         this.amount = amount;
         this.balanceAfter = balanceAfter;
-        this.createdAt = OffsetDateTime.now();
-    }
-
-    public Transaction(Long accountId, String requestId, TransactionType type, BigDecimal amount,
-                       BigDecimal balanceAfter, String counterparty) {
-        this(accountId, requestId, type, amount, balanceAfter);
+        this.createdAt = createdAt;
         this.counterparty = counterparty;
     }
 
