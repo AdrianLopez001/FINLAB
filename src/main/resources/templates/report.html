@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FinLab · Monthly report</title>
+    <link rel="stylesheet" href="/css/atm.css">
+</head>
+<body class="page">
+<!-- The last 12 months, computed by one SQL query, printed as a receipt -->
+<div class="receipt receipt-wide">
+    <h1>FinLab ATM</h1>
+    <p class="sub">Monthly report · <span th:text="${firstName}">Customer</span></p>
+
+    <p th:if="${#lists.isEmpty(months)}">No transactions yet.</p>
+    <table th:unless="${#lists.isEmpty(months)}">
+        <tr>
+            <th>Month</th>
+            <th>In</th>
+            <th>Out</th>
+            <th title="Money out compared with the month before">Out vs. last month</th>
+            <th>Ops</th>
+            <th>Closing balance</th>
+        </tr>
+        <tr th:each="m : ${months}" th:attr="data-month=${m.key}">
+            <td th:text="${m.month}">Dec 2026</td>
+            <td class="in" th:text="${m.moneyIn}">R$ 0,00</td>
+            <td class="out" th:text="${m.moneyOut}">R$ 0,00</td>
+            <td class="change" th:text="${m.outChange}">-</td>
+            <td class="ops" th:text="${m.operations}">0</td>
+            <td class="closing" th:text="${m.closingBalance}">R$ 0,00</td>
+        </tr>
+    </table>
+
+    <a class="back" href="/#atm">Back to the ATM</a>
+</div>
+</body>
+</html>

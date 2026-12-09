@@ -4,8 +4,8 @@
 
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
-![Version](https://img.shields.io/badge/version-v1.1-blue)
+![Oracle](https://img.shields.io/badge/Oracle%20Database-23ai%20Free-F80000)
+![Version](https://img.shields.io/badge/version-v1.2-blue)
 
 ---
 
@@ -23,7 +23,7 @@ Every version follows the same cycle:
 
 Each change brings new questions, and those become the next improvements. The git history is part of the project: every version is tagged, so you can check out any of them and see exactly where the code was at that point.
 
-## What it does (v1.0)
+## What it does (v1.2)
 
 A digital bank where each customer **signs up with their CPF**, signs in and gets **their own account**, used through an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
 
@@ -35,8 +35,9 @@ A digital bank where each customer **signs up with their CPF**, signs in and get
 - Each customer only ever sees and moves **their own** account
 - **Pix** to another customer, using their CPF or email as the key; both statements show the transfer
 - **Pix limits**, in Brasília time: up to R$ 5.000,00 per day and R$ 1.000,00 at night (8 p.m. to 6 a.m.); the ATM shows how much can still be sent now
+- **Monthly report** for the last 12 months: money in, money out, how the money out compares with the month before, number of operations and closing balance
 
-Everything is stored in **PostgreSQL**, so the balance and the history survive restarts.
+Everything is stored in **Oracle Database**, so the balance and the history survive restarts.
 
 Every amount is validated before touching the balance:
 
@@ -62,12 +63,12 @@ Money is stored as `BigDecimal`, so values like `0.10` are exact, and it's alway
 Requirements: **Java 21**, **Maven** and **Docker**.
 
 ```bash
-docker compose up -d    # starts PostgreSQL (port 5432)
+docker compose up -d    # starts Oracle Database Free (port 1521); the first start takes a few minutes
 mvn spring-boot:run     # starts the app; Flyway creates the tables on the first run
-mvn test                # runs the automated tests (starts its own PostgreSQL in Docker)
+mvn test                # runs the automated tests (starts its own Oracle in Docker)
 ```
 
-Then open **http://localhost:8081**. The full statement is at **http://localhost:8081/statement**.
+Then open **http://localhost:8081**. The full statement is at **http://localhost:8081/statement** and the monthly report at **http://localhost:8081/report**.
 
 > Port `8081` is set in `src/main/resources/application.properties`. The database connection can be changed with the `DB_URL`, `DB_USER` and `DB_PASSWORD` environment variables, and the Docker port with `DB_PORT`.
 
@@ -76,7 +77,7 @@ Then open **http://localhost:8081**. The full statement is at **http://localhost
 ```
 finlab/
 ├── pom.xml                                   # dependencies: web, thymeleaf, data-jpa, flyway, postgresql, test
-├── docker-compose.yml                        # PostgreSQL 16 for local development
+├── docker-compose.yml                        # Oracle Database 23ai Free for local development
 └── src/
     ├── main/
     │   ├── java/dev/adrianlopes/finlab/
@@ -95,6 +96,10 @@ finlab/
     │   │   │   ├── PixService.java           # Pix rules: find the key, lock both accounts in id order, check limits, move the money
     │   │   │   ├── PixLimits.java            # daily and night limits, and when each window starts
     │   │   │   └── PixController.java        # POST /pix
+    │   │   ├── report/
+    │   │   │   ├── MonthlyReportRepository.java  # the monthly report: one Oracle SQL query (JdbcTemplate)
+    │   │   │   ├── MonthlySummary.java       # one month, as the query returns it
+    │   │   │   └── ReportController.java     # GET /report
     │   │   └── account/
     │   │       ├── AccountController.java    # HTTP: routes, messages, which page to show
     │   │       ├── AccountService.java       # business rules, one database transaction per operation
@@ -110,9 +115,7 @@ finlab/
     │   └── resources/
     │       ├── application.properties        # port, database and session settings
     │       ├── db/migration/
-    │       │   ├── V1__create_account_and_transactions.sql  # tables, created by Flyway
-    │       │   ├── V2__customers_and_accounts.sql            # customers; accounts and rows get an owner
-    │       │   └── V3__pix_transfers.sql                     # PIX_SENT / PIX_RECEIVED rows with the other side's name
+    │       │   └── V1__finlab_schema.sql     # customer, account, transactions (Oracle), created by Flyway
     │       ├── static/
     │       │   ├── css/atm.css               # the ATM scene (wall, machine, screen, receipt)
     │       │   └── js/atm.js                 # zoom into the screen, Exit, block double clicks
@@ -122,10 +125,11 @@ finlab/
     │           ├── login.html                # sign-in on the ATM screen
     │           ├── signup.html               # sign-up on the ATM screen
     │           ├── statement.html            # full statement, printed as a receipt
+    │           ├── report.html               # monthly report, printed as a receipt
     │           ├── fragments.html            # transactions table, shared by both pages
     │           └── error.html                # error page on the ATM screen (404, 405, ...)
     └── test/java/dev/adrianlopes/finlab/
-        ├── AccountFlowTest.java              # integration: uses the app like a browser, against a real PostgreSQL
+        ├── AccountFlowTest.java              # integration: uses the app like a browser, against a real Oracle Database
         ├── account/
         │   ├── AccountServiceTest.java       # unit (Mockito): deposit/withdraw rules, lock before duplicate check
         │   └── MoneyTest.java                # unit: parsing and formatting
@@ -141,7 +145,7 @@ Each layer only talks to the one below it:
 
 ```
 browser ──HTTP──> AccountController ──> AccountService ──> AccountRepository ──┐
-                        │                     │            TransactionRepository ┴──> PostgreSQL
+                        │                     │            TransactionRepository ┴──> Oracle
                    templates/*.html        Money (rules for amounts)
 ```
 
@@ -152,13 +156,14 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `Account` / `Transaction` | JPA entities: Java classes mapped to the `account` and `transactions` tables |
 | `AccountRepository` / `TransactionRepository` | Spring Data interfaces; queries come from method names (`existsByRequestId`) or `@Query` |
 | `findByIdForUpdate` | `SELECT ... FOR UPDATE`: the account row stays locked until the operation ends, so operations never overlap |
-| `V1__create_account_and_transactions.sql` | Flyway migration: the schema is versioned SQL; Hibernate only validates it (`ddl-auto=validate`) |
+| `V1__finlab_schema.sql` | Flyway migration: the schema is versioned SQL; Hibernate only validates it (`ddl-auto=validate`) |
 | `Money` | Turns typed text into a valid `BigDecimal` and formats it as `R$ 1.234,56` |
 | `home.html` / `statement.html` / `error.html` | The pages, rendered by Thymeleaf |
 | `SecurityConfig` | `/`, `/login`, `/signup` and static files are public; everything else needs a signed-in customer. CSRF tokens protect every form |
 | `@AuthenticationPrincipal FinlabUser` | Controllers take the customer id from the session, never from a form field |
 | `PixService` | One database transaction per Pix: lock both accounts (lower id first, so crossed Pix never deadlock), debit, credit, write both statement rows |
 | `PixLimits` / `Clock` | The limit is checked while the payer's account is locked, by summing today's (and tonight's) `PIX_SENT` rows. "Now" comes from an injected `Clock`, so tests can set any date and hour |
+| `MonthlyReportRepository` | The report is computed by the database in one query: `GROUP BY` month (in Brasília time), `KEEP (DENSE_RANK LAST ORDER BY id)` for the month's closing balance, `LAG` to compare with the month before, `FETCH FIRST 12 ROWS ONLY` |
 | `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
 Tests come in two kinds:
@@ -166,13 +171,18 @@ Tests come in two kinds:
 | Kind | Where | What it proves | Speed |
 |---|---|---|---|
 | Unit (JUnit 5 + Mockito) | `*ServiceTest`, `MoneyTest`, `CpfTest`, `PixLimitsTest` | One class alone: repositories are mocks and the clock is fixed, so each rule (and what must *not* happen, like saving after a refusal) is checked directly | milliseconds each |
-| Integration | `AccountFlowTest` | The whole app over HTTP, with security, templates and a real PostgreSQL in Docker (Testcontainers), including concurrent requests | about a minute in total |
+| Integration | `AccountFlowTest` | The whole app over HTTP, with security, templates and a real Oracle Database in Docker (Testcontainers), including concurrent requests | a few minutes (most of it starting Oracle) |
 
 The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshing the page doesn't submit the operation again.
 
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v1.2](https://github.com/AdrianLopez001/FINLAB/tree/v1.2) — Oracle Database and the monthly report
+
+- **Problem:** the statement listed every operation one by one. To know how much came in and went out each month, a customer had to add it up by hand, and loading the whole statement into Java to do it would get slower with every new row.
+- **Solution:** the database moved to Oracle Database 23ai Free (Docker locally, Testcontainers in the tests, `ojdbc11` driver), with the schema rewritten in Oracle SQL as a single Flyway migration: `NUMBER`, `VARCHAR2`, identity columns, a sequence for account ids, named constraints and `TIMESTAMP WITH TIME ZONE`. The new `/report` page shows the last 12 months, computed by one query: months follow Brasília time (`AT TIME ZONE 'America/Sao_Paulo'`), `SUM(CASE ...)` separates money in and out, `KEEP (DENSE_RANK LAST ORDER BY id)` takes the closing balance from each month's last operation, and `LAG` compares the money out with the month before, before `FETCH FIRST 12 ROWS ONLY` cuts the result. Java receives at most 12 finished rows. All the existing tests, the concurrent ones included, pass on Oracle unchanged; 114 tests in total.
 
 ### [v1.1](https://github.com/AdrianLopez001/FINLAB/tree/v1.1) — Unit tests with JUnit 5 and Mockito
 

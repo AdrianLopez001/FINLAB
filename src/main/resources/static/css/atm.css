@@ -215,6 +215,7 @@ body.page { overflow: auto; }
 .receipt .sub { text-align: center; color: #6b7280; margin-bottom: 14px; }
 .receipt .total { border-top: 1px dashed #9ca3af; border-bottom: 1px dashed #9ca3af; padding: 8px 0; margin-bottom: 12px; }
 .receipt th, .receipt td { padding: 4px 2px; text-align: left; border-bottom: 1px dotted #d1d5db; font-size: 12px; }
+.receipt-wide { width: 640px; }
 .receipt .back { display: block; text-align: center; margin-top: 16px; color: #15803d; }
 
 /* ---------- small screens ---------- */

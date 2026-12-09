@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.oracle.OracleContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Black-box tests: they use the app like a browser does (HTTP + cookies + CSRF token),
  * so they keep working no matter how the code is organized inside.
- * A real PostgreSQL runs in a throwaway Docker container (Testcontainers).
+ * A real Oracle Database runs in a throwaway Docker container (Testcontainers).
  * Every test signs up its own customer, so balances never leak between tests.
  */
 @Testcontainers
@@ -54,7 +54,8 @@ class AccountFlowTest {
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static OracleContainer oracle = new OracleContainer("gvenzl/oracle-free:23-slim-faststart")
+            .withStartupTimeout(java.time.Duration.ofMinutes(15)); // Oracle takes minutes to open on a small Docker VM
 
     /** Non-breaking space: Java puts it between "R$" and the number in pt-BR. */
     private static final String NBSP = " ";
@@ -540,6 +541,78 @@ class AccountFlowTest {
 
         assertThat(balance(other.home())).as("only 5 of the 10 fit in the daily limit").isEqualByComparingTo("5000.00");
         assertThat(balance(me.home())).isEqualByComparingTo("15000.00");
+    }
+
+    // ---------- monthly report (v1.2, Oracle SQL) ----------
+
+    @Test
+    void monthlyReportGroupsByMonthAndComparesWhatWentOut() throws Exception {
+        Browser other = newCustomer();
+        clock.set(brasilia("2026-10-05T10:00"));
+        me.submit("/deposit", newRequestId(), "1000.00");
+        me.submit("/withdraw", newRequestId(), "100.00");
+        clock.set(brasilia("2026-11-10T10:00"));
+        me.submit("/withdraw", newRequestId(), "150.00");
+        pix(me, other.email, "50.00");
+        clock.set(brasilia("2026-12-01T10:00"));
+        me.submit("/deposit", newRequestId(), "20.00");
+
+        String report = me.get("/report").body();
+
+        assertThat(reportRow(report, "2026-12")).containsExactly("R$" + NBSP + "20,00", "R$" + NBSP + "0,00", "-100%", "1", "R$" + NBSP + "720,00");
+        assertThat(reportRow(report, "2026-11")).containsExactly("R$" + NBSP + "0,00", "R$" + NBSP + "200,00", "+100%", "2", "R$" + NBSP + "700,00");
+        assertThat(reportRow(report, "2026-10")).containsExactly("R$" + NBSP + "1.000,00", "R$" + NBSP + "100,00", "-", "2", "R$" + NBSP + "900,00");
+        assertThat(report.indexOf("data-month=\"2026-12\"")).as("newest month first")
+                .isLessThan(report.indexOf("data-month=\"2026-10\""));
+    }
+
+    @Test
+    void aPixReceivedCountsAsMoneyInForThePayee() throws Exception {
+        Browser other = newCustomer();
+        me.submit("/deposit", newRequestId(), "300.00");
+        pix(me, other.email, "120.00");
+
+        assertThat(reportRow(other.get("/report").body(), "2026-12"))
+                .containsExactly("R$" + NBSP + "120,00", "R$" + NBSP + "0,00", "-", "1", "R$" + NBSP + "120,00");
+    }
+
+    @Test
+    void theMonthFollowsBrasiliaTimeNotUtc() throws Exception {
+        // 23:30 on Nov 30 in Brasília is already 02:30 on Dec 1 in UTC.
+        clock.set(brasilia("2026-11-30T23:30"));
+        me.submit("/deposit", newRequestId(), "10.00");
+
+        String report = me.get("/report").body();
+
+        assertThat(report).contains("data-month=\"2026-11\"").doesNotContain("data-month=\"2026-12\"");
+    }
+
+    @Test
+    void theReportOnlyShowsTheSignedInCustomersAccount() throws Exception {
+        Browser other = newCustomer();
+        other.submit("/deposit", newRequestId(), "999.00");
+
+        assertThat(me.get("/report").body()).contains("No transactions yet.").doesNotContain("999,00");
+    }
+
+    @Test
+    void theReportNeedsASignedInCustomer() throws Exception {
+        HttpResponse<String> response = new Browser().get("/report");
+
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/login"));
+    }
+
+    /** The cells of one month in the report: in, out, out vs. last month, ops, closing balance. */
+    private static List<String> reportRow(String html, String month) {
+        Matcher row = Pattern.compile("<tr data-month=\"" + month + "\">(.*?)</tr>", Pattern.DOTALL).matcher(html);
+        assertThat(row.find()).as("report has a row for " + month).isTrue();
+        Matcher cell = Pattern.compile("<td class=\"\\w+\">([^<]*)</td>").matcher(row.group(1));
+        List<String> cells = new java.util.ArrayList<>();
+        while (cell.find()) {
+            cells.add(cell.group(1));
+        }
+        return cells;
     }
 
     // ---------- pages and HTTP ----------
