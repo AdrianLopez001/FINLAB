@@ -5,7 +5,7 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)
-![Version](https://img.shields.io/badge/version-v1.0-blue)
+![Version](https://img.shields.io/badge/version-v1.1-blue)
 
 ---
 
@@ -125,10 +125,16 @@ finlab/
     │           ├── fragments.html            # transactions table, shared by both pages
     │           └── error.html                # error page on the ATM screen (404, 405, ...)
     └── test/java/dev/adrianlopes/finlab/
-        ├── AccountFlowTest.java              # uses the app like a browser, against a real PostgreSQL
-        ├── account/MoneyTest.java            # unit tests for parsing and formatting
-        ├── customer/CpfTest.java             # unit tests for CPF check digits
-        └── pix/PixLimitsTest.java            # unit tests for the day and night windows
+        ├── AccountFlowTest.java              # integration: uses the app like a browser, against a real PostgreSQL
+        ├── account/
+        │   ├── AccountServiceTest.java       # unit (Mockito): deposit/withdraw rules, lock before duplicate check
+        │   └── MoneyTest.java                # unit: parsing and formatting
+        ├── customer/
+        │   ├── CustomerServiceTest.java      # unit (Mockito): sign-up rules, only the hash is stored
+        │   └── CpfTest.java                  # unit: CPF check digits
+        └── pix/
+            ├── PixServiceTest.java           # unit (Mockito): lock order, limits, nothing saved when refused
+            └── PixLimitsTest.java            # unit: the day and night windows
 ```
 
 Each layer only talks to the one below it:
@@ -155,11 +161,23 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `PixLimits` / `Clock` | The limit is checked while the payer's account is locked, by summing today's (and tonight's) `PIX_SENT` rows. "Now" comes from an injected `Clock`, so tests can set any date and hour |
 | `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
+Tests come in two kinds:
+
+| Kind | Where | What it proves | Speed |
+|---|---|---|---|
+| Unit (JUnit 5 + Mockito) | `*ServiceTest`, `MoneyTest`, `CpfTest`, `PixLimitsTest` | One class alone: repositories are mocks and the clock is fixed, so each rule (and what must *not* happen, like saving after a refusal) is checked directly | milliseconds each |
+| Integration | `AccountFlowTest` | The whole app over HTTP, with security, templates and a real PostgreSQL in Docker (Testcontainers), including concurrent requests | about a minute in total |
+
 The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshing the page doesn't submit the operation again.
 
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v1.1](https://github.com/AdrianLopez001/FINLAB/tree/v1.1) — Unit tests with JUnit 5 and Mockito
+
+- **Problem:** every rule was only tested through the whole app: HTTP, security, templates and a real database. Those tests are valuable but slow (about a minute), and they can't easily check what a service did *not* do, such as "a refused Pix saved nothing" or "the accounts were locked in id order".
+- **Solution:** unit tests for `AccountService`, `CustomerService` and `PixService` with JUnit 5 and Mockito: repositories and the `PasswordEncoder` are mocks, the `Clock` is fixed, and `verify`, `InOrder`, `never()` and `ArgumentCaptor` check the calls themselves (lower account id locked first, no account loaded before the lock, nothing saved when a limit or a duplicate refuses the Pix, the password is never hashed for a taken CPF). Writing them found that the sign-up date used `OffsetDateTime.now()` instead of the injected `Clock`; it now uses the clock like every other date. Mockito's agent is loaded at JVM start (Surefire `-javaagent`), since recent JDKs warn about agents attached at runtime. 23 new unit tests run in about 2 seconds; 109 tests in total.
 
 ### [v1.0](https://github.com/AdrianLopez001/FINLAB/tree/v1.0) — Pix limits
 

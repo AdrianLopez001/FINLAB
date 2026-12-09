@@ -7,6 +7,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.Locale;
 
 /**
@@ -18,11 +20,14 @@ public class CustomerService {
     private final CustomerRepository customers;
     private final AccountRepository accounts;
     private final PasswordEncoder passwordEncoder;
+    private final Clock clock;
 
-    public CustomerService(CustomerRepository customers, AccountRepository accounts, PasswordEncoder passwordEncoder) {
+    public CustomerService(CustomerRepository customers, AccountRepository accounts,
+                           PasswordEncoder passwordEncoder, Clock clock) {
         this.customers = customers;
         this.accounts = accounts;
         this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
     }
 
     /** Creates the customer and their account together: both exist, or neither does. */
@@ -45,7 +50,8 @@ public class CustomerService {
             throw new OperationException("There is already an account for this email.");
         }
 
-        Customer customer = customers.save(new Customer(name.trim(), cpf, email, passwordEncoder.encode(password)));
+        Customer customer = customers.save(new Customer(name.trim(), cpf, email,
+                passwordEncoder.encode(password), OffsetDateTime.now(clock)));
         accounts.save(new Account(customer.getId()));
         return customer;
     }

@@ -39,12 +39,12 @@ public class Customer {
         // required by JPA
     }
 
-    public Customer(String name, String cpf, String email, String passwordHash) {
+    public Customer(String name, String cpf, String email, String passwordHash, OffsetDateTime createdAt) {
         this.name = name;
         this.cpf = cpf;
         this.email = email;
         this.passwordHash = passwordHash;
-        this.createdAt = OffsetDateTime.now();
+        this.createdAt = createdAt;
     }
 
     public Long getId() { return id; }
@@ -52,6 +52,7 @@ public class Customer {
     public String getCpf() { return cpf; }
     public String getEmail() { return email; }
     public String getPasswordHash() { return passwordHash; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
 
     public String getFirstName() {
         return name.trim().split("\\s+")[0];
