@@ -1,3 +1,5 @@
+# The whole bank with one command:  docker compose up --build
+# Only the database (to run the app from the IDE):  docker compose up -d oracle
 services:
   oracle:
     # Oracle Database 23ai Free; "faststart" ships with the database already created
@@ -15,8 +17,28 @@ services:
       test: ["CMD", "healthcheck.sh"]
       interval: 10s
       timeout: 5s
-      retries: 20
-      start_period: 20s
+      retries: 60
+      start_period: 30s
+
+  app:
+    build: .
+    image: finlab-app
+    container_name: finlab-app
+    # Waits until Oracle answers, not just until its container exists
+    depends_on:
+      oracle:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1   # "oracle" is the service name on the Compose network
+      DB_USER: finlab
+      DB_PASSWORD: finlab
+    ports:
+      - "${APP_PORT:-8081}:8081"
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+    restart: unless-stopped
 
 volumes:
   oracle-data:

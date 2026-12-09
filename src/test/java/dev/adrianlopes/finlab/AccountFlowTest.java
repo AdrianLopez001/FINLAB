@@ -615,6 +615,26 @@ class AccountFlowTest {
         return cells;
     }
 
+    // ---------- container health check (v1.3) ----------
+
+    @Test
+    void healthCheckIsPublicAndSaysUp() throws Exception {
+        // Called like Docker's health check does: no session, no "Accept: text/html"
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health")).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("{\"status\":\"UP\"}"); // no details about the database
+    }
+
+    @Test
+    void noOtherActuatorEndpointIsExposed() throws Exception {
+        for (String path : List.of("/actuator/env", "/actuator/beans", "/actuator/configprops")) {
+            assertThat(me.get(path).statusCode()).as(path).isEqualTo(404);
+        }
+    }
+
     // ---------- pages and HTTP ----------
 
     @Test

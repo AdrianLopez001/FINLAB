@@ -5,7 +5,8 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![Oracle](https://img.shields.io/badge/Oracle%20Database-23ai%20Free-F80000)
-![Version](https://img.shields.io/badge/version-v1.2-blue)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
+![Version](https://img.shields.io/badge/version-v1.3-blue)
 
 ---
 
@@ -23,7 +24,7 @@ Every version follows the same cycle:
 
 Each change brings new questions, and those become the next improvements. The git history is part of the project: every version is tagged, so you can check out any of them and see exactly where the code was at that point.
 
-## What it does (v1.2)
+## What it does (v1.3)
 
 A digital bank where each customer **signs up with their CPF**, signs in and gets **their own account**, used through an **ATM on the wall**. You see the machine from a distance; tap **Access** and the view zooms into the ATM screen, which is the only interactive part:
 
@@ -60,12 +61,20 @@ Money is stored as `BigDecimal`, so values like `0.10` are exact, and it's alway
 
 ## How to run
 
-Requirements: **Java 21**, **Maven** and **Docker**.
+**With Docker only** (no Java or Maven on the machine):
 
 ```bash
-docker compose up -d    # starts Oracle Database Free (port 1521); the first start takes a few minutes
-mvn spring-boot:run     # starts the app; Flyway creates the tables on the first run
-mvn test                # runs the automated tests (starts its own Oracle in Docker)
+docker compose up --build   # builds the app image, starts Oracle, then the app once Oracle is healthy
+```
+
+The first start takes a few minutes: Oracle creates its files, and the app waits for its health check. `docker compose ps` shows both as `healthy` when the bank is ready.
+
+**For development** (Java 21, Maven and Docker):
+
+```bash
+docker compose up -d oracle # only the database (port 1521)
+mvn spring-boot:run         # starts the app; Flyway creates the tables on the first run
+mvn test                    # runs the automated tests (starts its own Oracle in Docker)
 ```
 
 Then open **http://localhost:8081**. The full statement is at **http://localhost:8081/statement** and the monthly report at **http://localhost:8081/report**.
@@ -77,7 +86,9 @@ Then open **http://localhost:8081**. The full statement is at **http://localhost
 ```
 finlab/
 ├── pom.xml                                   # dependencies: web, thymeleaf, data-jpa, flyway, postgresql, test
-├── docker-compose.yml                        # Oracle Database 23ai Free for local development
+├── Dockerfile                                # two stages: Maven builds the jar, a JRE-only image runs it
+├── .dockerignore                             # what never goes into the image (target/, .git/, drafts/)
+├── docker-compose.yml                        # the app + Oracle Database 23ai Free, with health checks
 └── src/
     ├── main/
     │   ├── java/dev/adrianlopes/finlab/
@@ -164,6 +175,9 @@ browser ──HTTP──> AccountController ──> AccountService ──> Accou
 | `PixService` | One database transaction per Pix: lock both accounts (lower id first, so crossed Pix never deadlock), debit, credit, write both statement rows |
 | `PixLimits` / `Clock` | The limit is checked while the payer's account is locked, by summing today's (and tonight's) `PIX_SENT` rows. "Now" comes from an injected `Clock`, so tests can set any date and hour |
 | `MonthlyReportRepository` | The report is computed by the database in one query: `GROUP BY` month (in Brasília time), `KEEP (DENSE_RANK LAST ORDER BY id)` for the month's closing balance, `LAG` to compare with the month before, `FETCH FIRST 12 ROWS ONLY` |
+| `Dockerfile` | Stage 1 (`maven`) compiles the jar; stage 2 (`eclipse-temurin:21-jre-alpine`) only runs it, as a non-root user. The jar is split into layers (dependencies, loader, application), so a code change rebuilds a layer of about 330 kB instead of 60 MB |
+| `docker-compose.yml` | `app` starts only after `oracle` passes its health check (`depends_on: condition: service_healthy`) and reaches it by service name (`//oracle:1521`); the app's memory is capped and the JVM sizes its heap from that limit |
+| `/actuator/health` | The only Actuator endpoint exposed, public and without details: Docker's `HEALTHCHECK` asks it whether the app is `UP` |
 | `atm.css` / `atm.js` | The ATM look and the zoom; the open state lives in the URL (`/#atm`), so it survives the redirect after each operation |
 
 Tests come in two kinds:
@@ -178,6 +192,11 @@ The redirect after each `POST` follows the *Post/Redirect/Get* pattern: refreshi
 ## Versions
 
 Each version starts from a problem found in the previous one. Newest first.
+
+### [v1.3](https://github.com/AdrianLopez001/FINLAB/tree/v1.3) — The app in a container
+
+- **Problem:** only the database ran in Docker. Running the bank still needed Java 21 and Maven installed in the right versions, and nothing told Docker whether the app inside was actually working or just a running process.
+- **Solution:** a two-stage `Dockerfile`: a Maven image builds the jar (dependencies downloaded in their own cached step) and a JRE-only Alpine image runs it as a non-root user, with the jar split into Spring Boot layers so a code change only rebuilds the small application layer. `docker compose up --build` starts the whole bank: the app waits for Oracle's health check, reaches it by service name, has a memory limit the JVM respects (`MaxRAMPercentage`), restarts if it stops and finishes the requests in progress on shutdown (`server.shutdown=graceful`). Spring Boot Actuator exposes only `/actuator/health`, public and without details, which the image's `HEALTHCHECK` uses; tests check it answers `UP` and that no other Actuator endpoint is reachable. 116 tests in total.
 
 ### [v1.2](https://github.com/AdrianLopez001/FINLAB/tree/v1.2) — Oracle Database and the monthly report
 
